@@ -60,7 +60,8 @@ jobs:
           tar -xzf src.tar.gz --wildcards '*platform/android/export/export_plugin.cpp' '*editor/export/editor_export_platform.cpp' '*editor/editor_node.cpp' || true
           F=$(find . -name export_plugin.cpp | head -1)
           echo "=== has_valid_export_configuration ==="
-          awk '/::has_valid_export_configuration/{p=1} p{print} /^}/{if(p){exit}}' "$F" | tr -d '\r' | grep -v '^\s*$' | grep -v '^#' | head -150
+          echo "bytes:"; wc -c "$F"; wc -l "$F"
+          sed -n '2365,2420p' "$F" | cat -v | cut -c1-170
           echo "=== checks ==="
           tr -d '\r' < "$F" | grep -n "sdk_path\|build_tools\|apksigner\|zipalign\|err += \|err = \|r_error\|valid = \|return valid\|r_missing" | head -120
           echo "=== editor_export_platform cannot export ==="
