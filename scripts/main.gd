@@ -1,5 +1,6 @@
 extends Node3D
-## Card Arena - protótipo. Arena 3D com câmera fixa, elixir por tempo e IA.
+## Card Arena - arena 3D com câmera fixa, elixir por tempo e IA.
+## Atributos de cada personagem ficam em scripts/balance.gd.
 
 const UnitScript = preload("res://scripts/unit.gd")
 
@@ -14,76 +15,7 @@ const START_ELIXIR := 5.0
 
 # Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
 var POOL = ["brutus", "ninja", "volt", "valk", "medic", "hunter", "fenix", "jet"]
-
-var DEFS = {
-	"brutus": {
-		"name": "BRUTUS", "power_name": "Escudo de aço",
-		"power_desc": "Bloqueia parte do dano por alguns segundos.",
-		"kind": "unit", "cost": 3, "power": "escudo",
-		"hp": 220, "dmg": 12, "cd": 1.1, "range": 1.2, "speed": 1.3, "aggro": 3.5,
-		"radius": 0.55, "shape": "box", "color": Color(0.55, 0.55, 0.62),
-	},
-	"ninja": {
-		"name": "NINJA", "power_name": "Desaparecimento",
-		"power_desc": "Fica invisível por um curto período.",
-		"kind": "unit", "cost": 3, "power": "invisivel",
-		"hp": 90, "dmg": 14, "cd": 0.8, "range": 1.1, "speed": 2.0, "aggro": 4.0,
-		"radius": 0.4, "shape": "capsule", "color": Color(0.18, 0.18, 0.24),
-	},
-	"volt": {
-		"name": "VOLT", "power_name": "Pulso elétrico",
-		"power_desc": "Desativa temporariamente equipamentos inimigos.",
-		"kind": "unit", "cost": 3, "power": "pulso",
-		"hp": 110, "dmg": 10, "cd": 1.0, "range": 3.5, "speed": 1.4, "aggro": 5.0,
-		"radius": 0.5, "shape": "capsule", "color": Color(1.0, 0.85, 0.2),
-	},
-	"valk": {
-		"name": "VALK", "power_name": "Fúria",
-		"power_desc": "Aumenta temporariamente a velocidade de movimento.",
-		"kind": "unit", "cost": 2, "power": "furia",
-		"hp": 100, "dmg": 11, "cd": 0.9, "range": 1.2, "speed": 1.8, "aggro": 3.5,
-		"radius": 0.45, "shape": "capsule", "color": Color(0.9, 0.3, 0.6),
-	},
-	"medic": {
-		"name": "MEDIC", "power_name": "Cura",
-		"power_desc": "Recupera parte da vida.",
-		"kind": "unit", "cost": 3, "power": "cura",
-		"hp": 110, "dmg": 6, "cd": 1.2, "range": 3.0, "speed": 1.2, "aggro": 4.5,
-		"radius": 0.45, "shape": "capsule", "color": Color(0.95, 0.95, 0.95),
-	},
-	"hunter": {
-		"name": "HUNTER", "power_name": "Rastreador",
-		"power_desc": "Revela inimigos próximos temporariamente.",
-		"kind": "unit", "cost": 4, "power": "rastreador", "anti_air": true,
-		"hp": 130, "dmg": 16, "cd": 1.2, "range": 4.5, "speed": 1.2, "aggro": 6.0,
-		"radius": 0.45, "shape": "capsule", "color": Color(0.45, 0.32, 0.15),
-	},
-	"fenix": {
-		"name": "FÊNIX", "power_name": "Renascer",
-		"power_desc": "Voa, dispara bola de fogo e renasce uma vez com pouca vida.",
-		"kind": "unit", "cost": 5, "power": "renascer", "flying": true,
-		"hp": 150, "dmg": 20, "cd": 1.3, "range": 5.0, "speed": 1.5, "aggro": 6.0,
-		"radius": 0.6, "shape": "sphere", "color": Color(1.0, 0.45, 0.1),
-	},
-	"jet": {
-		"name": "JET", "power_name": "Disparada aérea",
-		"power_desc": "Voa com mochila a jato e avança sobre o inimigo.",
-		"kind": "unit", "cost": 4, "power": "disparada", "flying": true,
-		"hp": 120, "dmg": 13, "cd": 0.9, "range": 1.5, "speed": 2.2, "aggro": 4.5,
-		"radius": 0.5, "shape": "sphere", "color": Color(0.3, 0.8, 1.0),
-	},
-	# Torres (2 princesas e 1 torre do rei por lado)
-	"torre": {
-		"name": "Torre", "kind": "tower", "anti_air": true,
-		"hp": 800, "dmg": 30, "cd": 0.9, "range": 5.5, "aggro": 5.5,
-		"radius": 0.9, "shape": "tower", "color": Color(0.92, 0.92, 0.97),
-	},
-	"rei": {
-		"name": "Torre do Rei", "kind": "tower", "king": true, "anti_air": true,
-		"hp": 1400, "dmg": 35, "cd": 1.0, "range": 6.0, "aggro": 6.0,
-		"radius": 1.2, "shape": "king", "color": Color(0.95, 0.8, 0.3),
-	},
-}
+var DEFS = Balance.defs()
 
 var started := false
 var combatants: Array = []

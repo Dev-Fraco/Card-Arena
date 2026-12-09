@@ -1,23 +1,28 @@
 extends Node3D
-## Personagem low poly (montado em código) ou torre.
-## Animações: andar, correr, atacar, pulo do jato, voar e bater asas.
+## Personagem (ou torre) com movimento, combate, habilidades e animações.
+## Os atributos vêm de scripts/balance.gd.
+
+const ProjectileScript = preload("res://scripts/projectile.gd")
 
 const TIER_DPS := [0.0, 10.0, 16.0, 24.0]
 const TIER_MULT := [1.0, 1.15, 1.3, 1.5]
 const TIER_COLORS := [Color(1, 1, 1), Color(0.4, 0.8, 1.0), Color(0.8, 0.5, 1.0), Color(1.0, 0.85, 0.3)]
 
-const ATTACK_ANIM_TIME := 0.3
-const DEATH_TIME := 0.7
-const DASH_TIME := 0.4
+const WINDUP := 0.15          # preparação antes do golpe
+const ATTACK_ANIM_TIME := 0.35
+const DEATH_TIME := 0.8
+const HIT_TIME := 0.12
 const HOVER_HEIGHT := 1.1
+const EXHAUST_INTERVAL := 0.25
 
 var id := ""
 var team := 0
+var team_color := Color.WHITE
 var hp := 100.0
 var max_hp := 100.0
 var base_dmg := 0.0
 var damage := 0.0
-var attack_cd := 1.0
+var cd := 1.0
 var attack_range := 1.0
 var speed := 0.0
 var aggro := 0.0
@@ -26,32 +31,51 @@ var flying := false
 var anti_air := false
 var is_tower := false
 var is_king := false
+var attack_type := "single"
+var area := 0.0
+var arc_half := 0.0
+var run_factor := 1.0
+var proj_speed := 0.0
 var power := ""
+var power_cd := 0.0
+var power_dur := 0.0
+var power_value := 0.0
+var power_radius := 0.0
+var power_trigger := 0.0
 var alive := true
 var game = null
 
+# Estado de combate e poderes (timers em segundos)
 var cooldown := 0.0
-var power_cd := 0.0
+var ability_t := 0.0
 var shield_t := 0.0
 var invis_t := 0.0
 var disabled_t := 0.0
 var furia_t := 0.0
 var marked_t := 0.0
+var marked_mult := 1.0
 var revived := false
 var total_damage := 0.0
 var fight_time := 0.0
 var fighting := false
 var tier := 0
 var dying_t := 0.0
+var hit_t := 0.0
+var attack_t := 0.0
+var jump_t := 0.0
+var windup_t := 0.0
+var strike_pending := false
+var strike_target = null
+var facing := Vector3(0.0, 0.0, -1.0)
+var moved := false
+var exhaust_t := 0.0
 
-# Animação
+# Visual
 var model: Node3D
 var label: Label3D
 var label_height := 2.0
+var bubble: MeshInstance3D
 var anim_t := 0.0
-var attack_t := 0.0
-var jump_t := 0.0
-var moved := false
 var legL: Node3D
 var legR: Node3D
 var armL: Node3D
@@ -67,9 +91,9 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	game = g
 	hp = float(def["hp"])
 	max_hp = hp
-	base_dmg = float(def.get("dmg", 0))
+	base_dmg = float(def.get("damage", 0))
 	damage = base_dmg
-	attack_cd = float(def.get("cd", 1.0))
+	cd = float(def.get("cd", 1.0))
 	attack_range = float(def.get("range", 1.0))
 	speed = float(def.get("speed", 0.0))
 	aggro = float(def.get("aggro", 0.0))
@@ -78,21 +102,35 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	anti_air = def.get("anti_air", false)
 	is_tower = def["kind"] == "tower"
 	is_king = def.get("king", false)
+	attack_type = def.get("attack", "single")
+	area = float(def.get("area", 0.0))
+	arc_half = deg_to_rad(float(def.get("arc_deg", 0.0))) * 0.5
+	run_factor = float(def.get("run_factor", 1.0))
+	proj_speed = float(def.get("proj_speed", 0.0))
 	power = def.get("power", "")
+	power_cd = float(def.get("power_cd", 0.0))
+	power_dur = float(def.get("power_dur", 0.0))
+	power_value = float(def.get("power_value", 0.0))
+	power_radius = float(def.get("power_radius", 0.0))
+	power_trigger = float(def.get("power_trigger", 0.0))
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
 	add_child(model)
 
 	var color: Color = def["color"]
+	team_color = color
 	if team == 1:
 		color = color.lerp(Color(1.0, 0.3, 0.3), 0.45)
-
 	if is_tower:
 		_build_tower(def)
 	else:
 		_build_character(unit_id, color)
 		model.position.y = HOVER_HEIGHT if flying else 0.0
+
+	if power == "escudo":
+		bubble = Fx.bubble(1.1, Color(0.6, 0.8, 1.0))
+		model.add_child(bubble)
 
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -152,7 +190,6 @@ func _build_character(look: String, color: Color) -> void:
 	var torso_size := Vector3(0.55, 0.6, 0.36)
 	var torso_y := 0.9
 
-	# Articulações (pivôs) para as animações
 	legL = _pivot(model, Vector3(-0.2, 0.6, 0.0))
 	legR = _pivot(model, Vector3(0.2, 0.6, 0.0))
 	armL = _pivot(model, Vector3(-0.42, 1.1, 0.0))
@@ -165,7 +202,6 @@ func _build_character(look: String, color: Color) -> void:
 	_box(armL, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
 	_box(armR, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
 
-	# Tronco e cabeça
 	match look:
 		"brutus":
 			torso_size = Vector3(0.7, 0.7, 0.45)
@@ -177,7 +213,6 @@ func _build_character(look: String, color: Color) -> void:
 	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(-0.1, 1.4, 0.22), dark)
 	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(0.1, 1.4, 0.22), dark)
 
-	# Detalhes de cada personagem
 	match look:
 		"brutus":
 			_box(model, Vector3(0.5, 0.16, 0.5), Vector3(0.0, 1.66, 0.0), Color(0.7, 0.7, 0.76))
@@ -210,7 +245,7 @@ func _build_character(look: String, color: Color) -> void:
 			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(-0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
 			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
 
-	label_height = 1.9 if not flying else 2.6
+	label_height = 2.6 if flying else 1.9
 
 
 func _build_tower(def: Dictionary) -> void:
@@ -218,20 +253,14 @@ func _build_tower(def: Dictionary) -> void:
 	var s := 1.35 if king else 1.0
 	var stone := Color(0.82, 0.8, 0.74)
 	var dark := Color(0.15, 0.15, 0.2)
-	var roof := Color(0.2, 0.5, 1.0) if team == 0 else Color(0.9, 0.25, 0.2)
+	var roof := team_color
 
-	# Base de pedra redonda
 	_cyl(model, 1.05 * s, 1.15 * s, 1.0 * s, Vector3(0.0, 0.5 * s, 0.0), stone)
-	# Corpo da torre
 	_box(model, Vector3(1.3, 1.6, 1.3) * s, Vector3(0.0, 1.8 * s, 0.0), stone)
-	# Ameias nos cantos
 	for c in [Vector3(-0.55, 0, -0.55), Vector3(0.55, 0, -0.55), Vector3(0.55, 0, 0.55), Vector3(-0.55, 0, 0.55)]:
 		_box(model, Vector3(0.3, 0.35, 0.3) * s, (c * s) + Vector3(0.0, 2.95 * s, 0.0), stone)
-	# Janela
 	_box(model, Vector3(0.3, 0.45, 0.05) * s, Vector3(0.0, 1.7 * s, 0.68 * s), dark)
-	# Telhado cônico na cor do time
 	_cyl(model, 0.0, 0.95 * s, 1.0 * s, Vector3(0.0, 3.5 * s, 0.0), roof)
-	# Mastro e bandeira que tremula
 	_box(model, Vector3(0.05, 0.9, 0.05) * s, Vector3(0.0, 4.45 * s, 0.0), dark)
 	flag_pivot = _pivot(model, Vector3(0.0, 4.8 * s, 0.0))
 	_box(flag_pivot, Vector3(0.5, 0.3, 0.03) * s, Vector3(0.27 * s, 0.0, 0.0), roof)
@@ -257,30 +286,44 @@ func take_damage(amount: float) -> void:
 		return
 	var amt := amount
 	if shield_t > 0.0:
-		amt *= 0.5
+		amt *= power_value
 	if marked_t > 0.0:
-		amt *= 1.2
+		amt *= marked_mult
 	hp -= amt
+	hit_t = HIT_TIME
 
-	# Renascer (Fênix): volta uma vez com pouca vida.
+	# Renascer (Fênix): volta uma vez com a porcentagem de vida configurada.
 	if hp <= 0.0 and power == "renascer" and not revived:
 		revived = true
-		hp = max_hp * 0.25
+		hp = max_hp * power_value
+		Fx.burst(game, position, team_color, 6)
 
 	# Poderes reativos, disparados ao receber dano.
-	if hp > 0.0 and power_cd <= 0.0:
+	if hp > 0.0 and ability_t <= 0.0:
 		if power == "escudo" and shield_t <= 0.0:
-			shield_t = 3.0 + tier * 0.5
-			power_cd = 10.0
-		elif power == "invisivel" and hp < max_hp * 0.35 and invis_t <= 0.0:
-			invis_t = 2.5 + tier * 0.5
-			power_cd = 12.0
+			shield_t = power_dur
+			ability_t = power_cd
+		elif power == "invisivel" and hp < max_hp * power_value and invis_t <= 0.0:
+			invis_t = power_dur
+			ability_t = power_cd
 
 	_refresh_label()
 	if hp <= 0.0:
 		alive = false
 		dying_t = DEATH_TIME
 		label.visible = false
+		Fx.burst(game, position, team_color, 10)
+
+
+# Aplica dano de um ataque deste personagem e registra o resultado.
+func deal_damage(victim, amount: float) -> void:
+	if not is_instance_valid(victim) or not victim.alive:
+		return
+	victim.take_damage(amount)
+	total_damage += amount
+	fighting = true
+	if not victim.alive and power == "furia":
+		furia_t = power_dur
 
 
 # ---------------------------------------------------------------- Lógica
@@ -299,10 +342,12 @@ func _process(delta: float) -> void:
 		_animate_tower(delta)
 
 	if not game.started or game.game_over:
+		if not is_tower:
+			_animate_char(delta, false, false)
 		return
 
 	cooldown -= delta
-	power_cd -= delta
+	ability_t -= delta
 	shield_t -= delta
 	invis_t -= delta
 	furia_t -= delta
@@ -322,38 +367,151 @@ func _process(delta: float) -> void:
 
 	moved = false
 	if target != null:
-		var to: Vector3 = target.position - position
-		to.y = 0.0
+		var to := _flat_to(target)
 		var dist := to.length()
-		if dist - target.radius <= attack_range:
-			if cooldown <= 0.0 and damage > 0.0:
-				_attack(target)
-		elif speed > 0.0:
-			var spd := speed * (1.6 if furia_t > 0.0 else 1.0)
-			position += to.normalized() * spd * delta
+		if dist > 0.01:
+			facing = to.normalized()
+
+		# Começa o ataque quando o alvo está no alcance e o cooldown terminou.
+		if dist <= attack_range + target.radius and cooldown <= 0.0 and damage > 0.0 and not strike_pending:
+			_start_attack(target)
+
+		# Persegue o alvo até a distância de parada. Corre um pouco mais devagar se estiver atacando.
+		if not is_tower and speed > 0.0 and dist > _stop_distance(target):
+			var spd := speed * (furia_mult() if furia_t > 0.0 else 1.0)
+			if attack_t > 0.0:
+				spd *= run_factor
+			var dir := _steer(to.normalized())
+			position += dir * spd * delta
 			_clamp_to_arena()
 			moved = true
 
+	# Golpe acontece depois da preparação.
+	if strike_pending:
+		windup_t -= delta
+		if windup_t <= 0.0:
+			strike_pending = false
+			_resolve_strike(strike_target)
+
 	if not is_tower:
+		_separate()
+		_face(facing, delta)
 		var running := furia_t > 0.0 or speed >= 1.8
 		_animate_char(delta, moved, running)
+		if flying:
+			exhaust_t -= delta
+			if exhaust_t <= 0.0:
+				exhaust_t = EXHAUST_INTERVAL
+				Fx.burst(game, position + Vector3(0.0, 0.3, 0.0), Color(0.85, 0.85, 0.9), 1)
 
 
-func _clamp_to_arena() -> void:
-	position.x = clamp(position.x, -6.8, 6.8)
-	position.z = clamp(position.z, -10.8, 10.8)
+func furia_mult() -> float:
+	return power_value if power == "furia" else 1.0
 
 
-func _attack(target) -> void:
-	cooldown = attack_cd * (0.6 if furia_t > 0.0 else 1.0)
+func _stop_distance(target) -> float:
+	if proj_speed > 0.0:
+		return target.radius + attack_range * 0.9
+	return target.radius + attack_range * 0.75
+
+
+func _start_attack(target) -> void:
+	cooldown = cd
 	fighting = true
 	attack_t = ATTACK_ANIM_TIME
-	var out := damage
-	target.take_damage(out)
-	total_damage += out
-	# Fúria (Valk): ao eliminar um inimigo, ganha velocidade e ataca mais rápido.
-	if not target.alive and power == "furia":
-		furia_t = 3.0 + tier * 0.5
+	strike_pending = true
+	windup_t = WINDUP
+	strike_target = target
+
+
+# Resolve o golpe no momento certo, aplicando a área de dano correta.
+func _resolve_strike(target) -> void:
+	if not alive or game.game_over:
+		return
+	# O alvo pode ter morrido durante a preparação do golpe.
+	if target != null and (not is_instance_valid(target) or not target.alive):
+		target = null
+	match attack_type:
+		"single":
+			if proj_speed > 0.0:
+				if target != null:
+					_launch(target, "single")
+			elif target != null and is_instance_valid(target) and target.alive and _flat_dist(target) <= attack_range + target.radius + 0.3:
+				Fx.slash(game, position, facing, team_color, 0.8)
+				deal_damage(target, damage)
+		"circle":
+			Fx.ring(game, position, Color(0.7, 0.7, 0.7), area)
+			Fx.burst(game, position, Color(0.6, 0.6, 0.6), 8)
+			for c in game.combatants:
+				if c.alive and c.team != team and c.invis_t <= 0.0 and _flat_dist(c) <= area + c.radius:
+					if not (c.flying and not _can_hit_air()):
+						deal_damage(c, damage)
+		"arc":
+			Fx.slash(game, position, facing, team_color, 2.0)
+			for c in game.combatants:
+				if not c.alive or c.team == team or c.invis_t > 0.0:
+					continue
+				if c.flying and not _can_hit_air():
+					continue
+				var d := _flat_dist(c)
+				if d > attack_range + c.radius:
+					continue
+				var dir := _flat_to(c)
+				if dir.length() < 0.01:
+					continue
+				if facing.dot(dir.normalized()) >= cos(arc_half):
+					deal_damage(c, damage)
+		"explosion":
+			if proj_speed > 0.0 and target != null:
+				_launch(target, "explosion")
+			elif target != null and is_instance_valid(target):
+				var point := target.position
+				Fx.ring(game, point, team_color, area)
+				for c in game.combatants:
+					if c.alive and c.team != team and c.invis_t <= 0.0:
+						var d := Vector2(c.position.x, c.position.z).distance_to(Vector2(point.x, point.z))
+						if d <= area + c.radius:
+							deal_damage(c, damage)
+		_:
+			pass
+
+
+# Cria um projétil. Se houver torre inimiga no caminho, ela recebe o tiro.
+func _launch(target, mode: String) -> void:
+	var aim = target
+	var blocker = _find_blocker(position, target)
+	if blocker != null:
+		aim = blocker
+	var p = ProjectileScript.new()
+	game.add_child(p)
+	p.setup(game, self, team, position, aim, proj_speed, mode, area, damage, team_color)
+
+
+# Procura uma torre inimiga entre o atirador e o alvo.
+func _find_blocker(from: Vector3, target):
+	var best = null
+	var best_t := INF
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(target.position.x, target.position.z)
+	for c in game.combatants:
+		if not c.alive or c.team == team or not c.is_tower or c == target:
+			continue
+		var p := Vector2(c.position.x, c.position.z)
+		if _seg_dist(p, a, b) <= c.radius:
+			var t := a.distance_to(p)
+			if t < best_t:
+				best_t = t
+				best = c
+	return best
+
+
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var len2 := ab.length_squared()
+	if len2 < 0.0001:
+		return p.distance_to(a)
+	var t := clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+	return p.distance_to(a + ab * t)
 
 
 # Raridade sobe com o DPS (dano total dividido pelo tempo de combate).
@@ -375,40 +533,45 @@ func _update_tier() -> void:
 func _auto_powers(target) -> void:
 	match power:
 		"pulso":
-			if power_cd <= 0.0:
+			if ability_t <= 0.0:
 				var hit := false
 				for c in game.combatants:
-					if c.alive and c.team != team and _flat_dist(c) <= 3.5:
-						c.disabled_t = 3.0
+					if c.alive and c.team != team and _flat_dist(c) <= power_radius:
+						c.disabled_t = power_dur
 						hit = true
 				if hit:
-					power_cd = 8.0
+					Fx.bolt(game, position, Color(0.4, 0.8, 1.0))
+					ability_t = power_cd
 		"cura":
-			if power_cd <= 0.0 and hp < max_hp * 0.5:
-				heal(max_hp * 0.35)
+			if ability_t <= 0.0 and hp < max_hp * power_trigger:
+				heal(max_hp * power_value)
+				Fx.burst(game, position, Color(0.4, 1.0, 0.5), 6)
 				for c in game.combatants:
-					if c != self and c.alive and c.team == team and not c.is_tower and _flat_dist(c) <= 2.5:
+					if c != self and c.alive and c.team == team and not c.is_tower and _flat_dist(c) <= power_radius:
 						c.heal(c.max_hp * 0.15)
-				power_cd = 8.0
+						Fx.burst(game, c.position, Color(0.4, 1.0, 0.5), 4)
+				ability_t = power_cd
 		"rastreador":
-			if power_cd <= 0.0:
+			if ability_t <= 0.0:
 				var seen := false
 				for c in game.combatants:
-					if c.alive and c.team != team and not c.is_tower and _flat_dist(c) <= 6.0:
-						c.marked_t = 3.0
+					if c.alive and c.team != team and not c.is_tower and _flat_dist(c) <= power_radius:
+						c.marked_t = power_dur
+						c.marked_mult = power_value
 						seen = true
 				if seen:
-					power_cd = 8.0
+					ability_t = power_cd
 		"disparada":
-			if power_cd <= 0.0 and target != null and not target.is_tower:
-				var to := Vector3(target.position.x - position.x, 0.0, target.position.z - position.z)
+			if ability_t <= 0.0 and target != null and not target.is_tower:
+				var to := _flat_to(target)
 				var dist := to.length()
-				var step := minf(2.5, dist - target.radius - attack_range)
+				var step := minf(power_value, dist - target.radius - attack_range)
 				if step > 0.5:
+					Fx.burst(game, position, Color(0.8, 0.9, 1.0), 6)
 					position += to.normalized() * step
 					_clamp_to_arena()
-					power_cd = 6.0
-					jump_t = DASH_TIME
+					ability_t = power_cd
+					jump_t = power_dur
 		_:
 			pass
 
@@ -451,6 +614,72 @@ func _can_hit_air() -> bool:
 	return anti_air or is_tower or flying
 
 
+# Direção para frente, desviando de torres que estiverem no caminho.
+func _steer(dir: Vector3) -> Vector3:
+	var out := dir
+	if flying:
+		return out.normalized()
+	for c in game.combatants:
+		if not c.alive or not c.is_tower:
+			continue
+		var tv := Vector2(position.x - c.position.x, position.z - c.position.z)
+		var d := tv.length()
+		var avoid := c.radius + radius + 1.0
+		if d < avoid and d > 0.01:
+			out += Vector3(tv.x, 0.0, tv.y) / d * ((avoid - d) / avoid) * 1.2
+	if out.length() < 0.001:
+		return dir
+	return out.normalized()
+
+
+# Não atravessa outros personagens nem torres. Voadores só se separam de voadores.
+func _separate() -> void:
+	var push := Vector3.ZERO
+	for c in game.combatants:
+		if c == self or not c.alive:
+			continue
+		if c.is_tower:
+			if flying:
+				continue
+			var tv := Vector3(position.x - c.position.x, 0.0, position.z - c.position.z)
+			var min_t := radius + c.radius
+			var lt := tv.length()
+			if lt < min_t:
+				if lt < 0.001:
+					tv = Vector3(1.0, 0.0, 0.0)
+					lt = 1.0
+				push += tv / lt * (min_t - lt)
+			continue
+		if flying != c.flying:
+			continue
+		var diff := Vector3(position.x - c.position.x, 0.0, position.z - c.position.z)
+		var min_d := radius + c.radius
+		var len := diff.length()
+		if len < min_d:
+			if len < 0.001:
+				diff = Vector3(randf() - 0.5, 0.0, randf() - 0.5)
+				len = maxf(diff.length(), 0.001)
+			push += diff / len * (min_d - len) * 0.5
+	position += push
+	_clamp_to_arena()
+
+
+func _clamp_to_arena() -> void:
+	position.x = clamp(position.x, -6.8, 6.8)
+	position.z = clamp(position.z, -10.8, 10.8)
+
+
+func _face(dir: Vector3, delta: float) -> void:
+	if dir.length() < 0.001:
+		return
+	var want := atan2(dir.x, dir.z)
+	model.rotation.y = lerp_angle(model.rotation.y, want, minf(1.0, delta * 12.0))
+
+
+func _flat_to(c) -> Vector3:
+	return Vector3(c.position.x - position.x, 0.0, c.position.z - position.z)
+
+
 func _flat_dist(c) -> float:
 	return Vector2(position.x, position.z).distance_to(Vector2(c.position.x, c.position.z))
 
@@ -461,28 +690,27 @@ func _animate_char(delta: float, walking: bool, running: bool) -> void:
 	anim_t += delta
 	attack_t = maxf(0.0, attack_t - delta)
 	jump_t = maxf(0.0, jump_t - delta)
+	hit_t = maxf(0.0, hit_t - delta)
 
-	# Pernas e braços balançam ao andar ou correr
 	var swing := 0.0
 	if walking:
 		var f := 13.0 if running else 8.5
 		var amp := 0.8 if running else 0.5
 		swing = sin(anim_t * f) * amp
 	elif not flying:
-		swing = sin(anim_t * 2.0) * 0.03  # respiração parada
+		swing = sin(anim_t * 2.0) * 0.03
 
 	legL.rotation.x = swing
 	legR.rotation.x = -swing
 	armL.rotation.x = -swing * 0.8
 
-	# Ataque: o braço direito sobe e golpeia para frente
+	# Ataque: prepara (braço para trás) e golpeia para frente.
 	if attack_t > 0.0:
 		var p := 1.0 - attack_t / ATTACK_ANIM_TIME
 		armR.rotation.x = lerpf(-2.4, 0.4, p)
 	else:
 		armR.rotation.x = swing * 0.8
 
-	# Asas batem quando voando
 	if flying:
 		wingL.rotation.z = sin(anim_t * 16.0) * 0.9
 		wingR.rotation.z = -sin(anim_t * 16.0) * 0.9
@@ -490,23 +718,40 @@ func _animate_char(delta: float, walking: bool, running: bool) -> void:
 		wingL.rotation.z = 0.0
 		wingR.rotation.z = 0.0
 
-	# Altura: voo flutua, pulo do jato faz um arco
 	var hover := HOVER_HEIGHT if flying else 0.0
 	if flying:
 		hover += sin(anim_t * 3.0) * 0.12
 	var arc := 0.0
 	if jump_t > 0.0:
-		arc = sin(PI * clampf(1.0 - jump_t / DASH_TIME, 0.0, 1.0)) * 0.6
+		arc = sin(PI * clampf(1.0 - jump_t / power_dur, 0.0, 1.0)) * 0.6
 	model.position.y = hover + arc
+
+	# Escudo e cor de marcado (Hunter)
+	if bubble != null:
+		bubble.visible = shield_t > 0.0
+	label.modulate = Color(1.0, 0.35, 0.35) if marked_t > 0.0 else TIER_COLORS[tier]
+
+	_apply_hit_scale()
 
 
 func _animate_tower(delta: float) -> void:
 	anim_t += delta
+	hit_t = maxf(0.0, hit_t - delta)
 	if flag_pivot:
 		flag_pivot.rotation.y = sin(anim_t * 2.5) * 0.35
+	_apply_hit_scale()
 
 
-func _animate_death(delta: float) -> void:
+# Leve "amassado" ao receber dano.
+func _apply_hit_scale() -> void:
+	if hit_t > 0.0:
+		var k := hit_t / HIT_TIME
+		model.scale = Vector3(1.0 + 0.12 * k, 1.0 - 0.15 * k, 1.0 + 0.12 * k)
+	else:
+		model.scale = Vector3.ONE
+
+
+func _animate_death(_delta: float) -> void:
 	var p := 1.0 - dying_t / DEATH_TIME
 	if is_tower:
 		model.rotation.z = p * 0.5
@@ -514,3 +759,5 @@ func _animate_death(delta: float) -> void:
 	else:
 		model.rotation.z = p * PI / 2.0
 		model.position.y = -p * 0.3
+	# Desaparecimento: a figura encolhe e some no final
+	model.scale = Vector3.ONE * maxf(0.05, 1.0 - p * 0.7)
