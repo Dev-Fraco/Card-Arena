@@ -113,6 +113,9 @@ var proj_style := "orb"
 var flap_amp := 0.0
 var flap_speed := 9.0
 var has_model := false
+var proj_arc := 0.0
+var model_textures: Dictionary = {}
+var fixed_target = null        # alvo mantido por unidades paradas (canhão)
 
 # Visual
 var model: Node3D
@@ -163,6 +166,8 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	proj_style = str(def.get("proj_style", "orb"))
 	flap_amp = float(def.get("flap_amp", 0.0))
 	flap_speed = float(def.get("flap_speed", 9.0))
+	proj_arc = float(def.get("proj_arc", 0.0))
+	model_textures = def.get("textures", {})
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
@@ -265,7 +270,9 @@ func _build_model(def: Dictionary, color: Color) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.scale = Vector3.ONE * s
-	if flap_amp > 0.0:
+	if not model_textures.is_empty():
+		mi.material_override = _pbr_material()
+	elif flap_amp > 0.0:
 		mi.material_override = _flap_material(color, flap_amp, flap_speed)
 	else:
 		mi.material_override = _mat(color)
@@ -274,6 +281,22 @@ func _build_model(def: Dictionary, color: Color) -> void:
 	has_model = true
 	var top: float = mesh.get_aabb().end.y * s
 	label_height = (hover_h if flying else 0.0) + top + 0.6
+
+
+# Material PBR com as texturas do modelo: albedo, normal, rugosidade, metálico e oclusão.
+func _pbr_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 1.0, 1.0) if team == 0 else Color(1.0, 0.55, 0.55)
+	m.albedo_texture = load(str(model_textures["albedo"]))
+	m.normal_enabled = true
+	m.normal_texture = load(str(model_textures["normal"]))
+	m.roughness_texture = load(str(model_textures["roughness"]))
+	m.roughness = 1.0
+	m.metallic_texture = load(str(model_textures["metallic"]))
+	m.metallic = 1.0
+	m.ao_enabled = true
+	m.ao_texture = load(str(model_textures["ao"]))
+	return m
 
 
 func _flap_material(color: Color, amp: float, speed: float) -> ShaderMaterial:
@@ -547,7 +570,7 @@ func _resolve_strike(target) -> void:
 		"single":
 			if proj_speed > 0.0:
 				if target != null:
-					_launch(target, "single")
+					_launch(target, "single", proj_style, proj_arc)
 			elif target != null and _flat_dist(target) <= attack_range + target.radius + 0.3:
 				Fx.slash(game, position, facing, team_color, 0.8)
 				deal_damage(target, damage)
@@ -609,6 +632,8 @@ func _launch(target, mode: String, style: String = "orb", arc: float = 0.0) -> v
 	p.setup(game, self, team, _muzzle(), aim, proj_speed, mode, area, damage, team_color, arc)
 	if style == "fireball":
 		Fx.burst(game, _muzzle(), Color(1.0, 0.6, 0.2), 10)
+	elif style == "cannonball" and not is_tower:
+		Fx.burst(game, _muzzle(), Color(0.45, 0.45, 0.45), 8)
 
 
 # Ponto de onde sai o tiro: arco/canhão no topo da torre, ou o peito do personagem.
@@ -714,6 +739,10 @@ func _auto_powers(target) -> void:
 # Escolhe o alvo. Personagens priorizam inimigos próximos; quando não há nenhum,
 # travam numa torre inimiga e só trocam quando ela cair (se tower_lock estiver ligado).
 func _find_target():
+	# Unidades paradas (canhão) têm regra própria: não perseguem nem travam em torres.
+	if speed <= 0.0 and not is_tower:
+		return _find_stationary_target()
+
 	# 1) Já travado numa torre: não troca por personagens.
 	if locked_tower != null:
 		if is_instance_valid(locked_tower) and locked_tower.alive:
@@ -756,6 +785,39 @@ func _find_target():
 	return tower
 
 
+# Unidade parada (canhão): não persegue. Mira no alcance e mantém o alvo até ele morrer
+# ou sair do alcance. Só troca quando aparece um alvo de prioridade maior
+# (personagem antes de torre).
+func _find_stationary_target():
+	var cur = fixed_target
+	var cur_ok: bool = cur != null and is_instance_valid(cur) and cur.alive and cur.invis_t <= 0.0 and _flat_dist(cur) <= attack_range + cur.radius
+	var best = null
+	var best_d := INF
+	for c in game.combatants:
+		if c == self or not c.alive or c.team == team or c.invis_t > 0.0:
+			continue
+		if c.flying and not _can_hit_air():
+			continue
+		var d := _flat_dist(c)
+		if d > attack_range + c.radius:
+			continue
+		if best == null or _threat_rank(c) > _threat_rank(best) or (_threat_rank(c) == _threat_rank(best) and d < best_d):
+			best = c
+			best_d = d
+	if cur_ok:
+		if best != null and _threat_rank(best) > _threat_rank(cur):
+			fixed_target = best
+			return best
+		return cur
+	fixed_target = best
+	return best
+
+
+# Personagens têm prioridade sobre torres.
+func _threat_rank(c) -> int:
+	return 0 if c.is_tower else 1
+
+
 func _can_hit_air() -> bool:
 	return anti_air or is_tower or flying
 
@@ -780,6 +842,9 @@ func _steer(dir: Vector3) -> Vector3:
 
 # Não atravessa outros personagens nem torres. Voadores só se separam de voadores.
 func _separate() -> void:
+	# Unidades paradas (canhão) não são empurradas: ficam no lugar.
+	if speed <= 0.0:
+		return
 	var push := Vector3.ZERO
 	for c in game.combatants:
 		if c == self or not c.alive:

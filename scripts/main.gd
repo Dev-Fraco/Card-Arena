@@ -15,7 +15,7 @@ const START_ELIXIR := 5.0
 
 # Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
 # Personagens cadastrados. Vazio até os novos modelos serem enviados.
-var POOL: Array = ["esqueleto", "dragao"]
+var POOL: Array = ["esqueleto", "dragao", "canhao"]
 var DEFS = Balance.defs()
 
 var started := false

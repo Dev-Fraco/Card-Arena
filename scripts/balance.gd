@@ -39,6 +39,8 @@ extends RefCounted
 ##   hover         altura de voo do modelo (m)
 ##   flap_amp      amplitude do bater de asas em unidades do modelo (0 = sem animação)
 ##   flap_speed    velocidade do bater de asas (rad/s)
+##   textures      texturas PBR do modelo (albedo, normal, roughness, metallic, ao); usa material PBR
+##   proj_arc      altura do arco do projétil (0 = reto)
 ##   proj_style    aparência do projétil: "orb", "arrow", "cannonball" ou "fireball"
 ##   portrait_dist distância da câmera na foto da carta
 ##
@@ -66,6 +68,27 @@ static func defs() -> Dictionary:
 			"proj_speed": 0.0, "aggro": 5.0, "radius": 0.35,
 			"flying": false, "anti_air": false,
 			"spawn_count": 10, "spawn_spacing": 0.8, "rarity": false,
+		},
+
+		# Canhão: fica parado, não persegue e não ataca unidades aéreas.
+		# Vida, dano, alcance e velocidade de ataque não estavam na especificação (provisórios).
+		"canhao": {
+			"name": "CANHÃO", "power_name": "", "power_desc": "Fica parado e atira até o alvo morrer ou sair do alcance.",
+			"kind": "unit", "cost": 3, "color": Color(0.4, 0.42, 0.45),
+			"hp": 800, "speed": 0.0, "range": 7.0, "damage": 110, "tower_mult": 1.0,
+			"cd": 1.2, "windup": 0.2, "attack": "single", "proj_speed": 14.0,
+			"proj_style": "cannonball", "proj_arc": 0.6,
+			"aggro": 7.0, "radius": 0.6, "flying": false, "anti_air": false, "rarity": false,
+			"model": "res://assets/cannon/cannon.obj", "model_scale": 0.018, "model_yaw": 0.0,
+			"mouth": Vector3(0.0, 0.65, 0.8),
+			"textures": {
+				"albedo": "res://assets/cannon/textures/Cannon_Albedo.png",
+				"normal": "res://assets/cannon/textures/Cannon_Normal.png",
+				"roughness": "res://assets/cannon/textures/Cannon_Roughness.png",
+				"metallic": "res://assets/cannon/textures/Cannon_Metallic.png",
+				"ao": "res://assets/cannon/textures/Cannon_AO.png",
+			},
+			"portrait_dist": 4.5,
 		},
 
 		# Dragão: voa, lança bolas de fogo a cada 0,6 s. Dano 80 em personagens e
