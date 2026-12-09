@@ -72,6 +72,15 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
+          echo "--- templates ---"
+          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable" || true
+          cat "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/version.txt" || true
+          echo "--- sdk ---"
+          ls "$ANDROID_HOME" "$ANDROID_HOME/build-tools" || true
+          echo "--- keystore ---"
+          ls -la "$RUNNER_TEMP/debug.keystore" || true
+          echo "--- presets ---"
+          cat export_presets.cfg | head -5
           mkdir -p build
           "$HOME/godot/godot" --headless --import || true
           "$HOME/godot/godot" --headless --verbose --export-debug "Android" build/CardArena.apk
