@@ -29,6 +29,9 @@ extends RefCounted
 ##   flying        voador (ignora obstáculos no chão)
 ##   anti_air      pode atingir voadores
 ##   power, power_cd, power_dur, power_value, power_radius, power_trigger  poder automático
+##   spawn_count   quantos são invocados de uma vez (padrão 1)
+##   spawn_spacing distância entre os invocados, lado a lado (m)
+##   rarity        false: não sobe de raridade com o dano (padrão true)
 ##
 ## Campos de torre: king (torre central), e os mesmos de combate acima.
 
@@ -42,6 +45,20 @@ static func motion() -> Dictionary:
 
 static func defs() -> Dictionary:
 	return {
+		# ---------------------------------------------------------- Personagens
+		# Esqueleto: ao jogar, invoca 10 lado a lado. Ataca torres e personagens terrestres.
+		# Velocidade, alcance e percepção não estavam na especificação: ajuste à vontade.
+		"esqueleto": {
+			"name": "ESQUELETO", "power_name": "Horda",
+			"power_desc": "Invoca 10 esqueletos lado a lado.",
+			"kind": "unit", "cost": 2.5, "color": Color(0.9, 0.87, 0.78),
+			"hp": 50, "speed": 1.6, "range": 0.9, "damage": 70, "cd": 0.6,
+			"windup": 0.1, "attack": "single", "area": 0.0, "attack_move": 1.0,
+			"proj_speed": 0.0, "aggro": 5.0, "radius": 0.35,
+			"flying": false, "anti_air": false,
+			"spawn_count": 10, "spawn_spacing": 0.8, "rarity": false,
+		},
+
 		# ---------------------------------------------------------- Torres
 		# Torres laterais: um arqueiro cada. Torre central: um canhão.
 		"torre": {

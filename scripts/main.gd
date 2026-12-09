@@ -15,7 +15,7 @@ const START_ELIXIR := 5.0
 
 # Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
 # Personagens cadastrados. Vazio até os novos modelos serem enviados.
-var POOL: Array = []
+var POOL: Array = ["esqueleto"]
 var DEFS = Balance.defs()
 
 var started := false
@@ -144,6 +144,16 @@ func _add_box(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 
 # ---------------------------------------------------------------- Jogo
 
+# Invoca o grupo do personagem (spawn_count) lado a lado, centrado no ponto escolhido.
+func spawn_group(id: String, team: int, center: Vector3) -> void:
+	var def: Dictionary = DEFS[id]
+	var n := int(def.get("spawn_count", 1))
+	var gap := float(def.get("spawn_spacing", 0.0))
+	for i in range(n):
+		var x := center.x + (float(i) - float(n - 1) * 0.5) * gap
+		spawn_unit(id, team, Vector3(clamp(x, -ARENA_X, ARENA_X), 0.0, center.z))
+
+
 func spawn_unit(id: String, team: int, pos: Vector3) -> void:
 	if game_over:
 		return
@@ -170,7 +180,7 @@ func _try_place(pos: Vector3) -> void:
 	var id := selected
 	var place := Vector3(clamp(pos.x, -ARENA_X, ARENA_X), 0.0, clamp(pos.z, 0.8, ARENA_Z))
 	player_elixir -= cost
-	spawn_unit(id, 0, place)
+	spawn_group(id, 0, place)
 
 	# Ciclo do deck: a carta usada vai para o fim da fila e a próxima entra na mão.
 	var idx := player_hand.find(id)
@@ -193,7 +203,7 @@ func _ai_play() -> void:
 	var lane: float = [-4.0, 4.0].pick_random()
 	var pos := Vector3(lane + randf_range(-0.8, 0.8), 0.0, randf_range(-ARENA_Z, -0.8))
 	enemy_elixir -= float(def["cost"])
-	spawn_unit(id, 1, pos)
+	spawn_group(id, 1, pos)
 
 
 func _screen_to_arena(p: Vector2):
@@ -511,6 +521,14 @@ func _on_pick(id: String, btn: Button) -> void:
 	start_button.disabled = player_picks.size() != _deck_size()
 
 
+# Custo sem casas decimais quando inteiro (3), com uma casa quando não (2.5).
+func _fmt_cost(c) -> String:
+	var f := float(c)
+	if is_equal_approx(f, floorf(f)):
+		return "%d" % int(f)
+	return "%.1f" % f
+
+
 # Quantos personagens o jogador precisa escolher (até 6, conforme o que estiver cadastrado).
 func _deck_size() -> int:
 	return mini(DECK_SIZE, POOL.size())
@@ -566,7 +584,7 @@ func _refresh_ui() -> void:
 			continue
 		var id: String = player_hand[i]
 		var def: Dictionary = DEFS[id]
-		btn.text = "%s\nCusto %d" % [def["name"], int(def["cost"])]
+		btn.text = "%s\nCusto %s" % [def["name"], _fmt_cost(def["cost"])]
 		var affordable: bool = player_elixir >= float(def["cost"])
 		if selected == id:
 			btn.modulate = Color(1.0, 0.95, 0.4)

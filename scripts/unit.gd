@@ -53,6 +53,7 @@ var power_radius := 0.0
 var power_trigger := 0.0
 var tower_lock := true
 var tower_mult := 1.0
+var rarity_on := true
 var alive := true
 var game = null
 
@@ -128,6 +129,7 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	power_trigger = float(def.get("power_trigger", 0.0))
 	tower_lock = Balance.motion()["tower_lock"]
 	tower_mult = float(def.get("tower_mult", 1.0))
+	rarity_on = def.get("rarity", true)
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
@@ -576,7 +578,7 @@ static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
 
 # Raridade sobe com o DPS (dano total dividido pelo tempo de combate).
 func _update_tier() -> void:
-	if not fighting or is_tower:
+	if not fighting or is_tower or not rarity_on:
 		return
 	var dps := total_damage / maxf(3.0, fight_time)
 	var new_tier := 0
