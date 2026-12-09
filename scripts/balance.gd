@@ -32,6 +32,15 @@ extends RefCounted
 ##   spawn_count   quantos são invocados de uma vez (padrão 1)
 ##   spawn_spacing distância entre os invocados, lado a lado (m)
 ##   rarity        false: não sobe de raridade com o dano (padrão true)
+##   model         arquivo 3D do personagem (FBX, OBJ ou GLB); sem ele, usa o marcador provisório
+##   model_scale   escala do modelo
+##   model_yaw     rotação do modelo em graus; use 180 se ele voar de costas
+##   mouth         saída dos projéteis em metros: y acima da base e z à frente do personagem
+##   hover         altura de voo do modelo (m)
+##   flap_amp      amplitude do bater de asas em unidades do modelo (0 = sem animação)
+##   flap_speed    velocidade do bater de asas (rad/s)
+##   proj_style    aparência do projétil: "orb", "arrow", "cannonball" ou "fireball"
+##   portrait_dist distância da câmera na foto da carta
 ##
 ## Campos de torre: king (torre central), e os mesmos de combate acima.
 
@@ -57,6 +66,21 @@ static func defs() -> Dictionary:
 			"proj_speed": 0.0, "aggro": 5.0, "radius": 0.35,
 			"flying": false, "anti_air": false,
 			"spawn_count": 10, "spawn_spacing": 0.8, "rarity": false,
+		},
+
+		# Dragão: voa, lança bolas de fogo a cada 0,6 s. Dano 80 em personagens e
+		# 90 em torres (tower_mult 1.125). Custo e velocidade não estavam na especificação.
+		"dragao": {
+			"name": "DRAGÃO", "power_name": "Sopro de fogo",
+			"power_desc": "Voa e lança bolas de fogo que explodem.",
+			"kind": "unit", "cost": 5, "color": Color(0.35, 0.6, 0.3),
+			"hp": 560, "speed": 2.2, "range": 6.0, "damage": 80, "tower_mult": 1.125,
+			"cd": 0.6, "windup": 0.2, "attack": "explosion", "area": 1.0, "attack_move": 0.8,
+			"proj_speed": 12.0, "proj_style": "fireball", "aggro": 8.0, "radius": 0.9,
+			"flying": true, "anti_air": false, "rarity": false,
+			"model": "res://assets/dragon/dragon.obj", "model_scale": 0.9, "model_yaw": 0.0,
+			"mouth": Vector3(0.0, 1.5, 1.5), "hover": 2.2, "flap_amp": 0.35, "flap_speed": 9.0,
+			"portrait_dist": 9.0,
 		},
 
 		# ---------------------------------------------------------- Torres

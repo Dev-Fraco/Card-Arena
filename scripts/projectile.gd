@@ -18,6 +18,7 @@ var arc_peak := 0.0    # altura extra do arco no meio do caminho (0 = reto)
 var start_y := 0.0
 var total := 0.01
 var last_y := 0.0
+var trail_t := 0.0
 
 
 func setup(g, shot_from, t_team: int, origin: Vector3, aim, aim_speed: float, m: String, area_r: float, damage: float, c: Color, arc: float = 0.0) -> void:
@@ -74,6 +75,30 @@ func _make_mesh() -> MeshInstance3D:
 			sm2.radius = 0.3
 			sm2.height = 0.6
 			mi.mesh = sm2
+	if style == "fireball":
+		# Bola de fogo: casca laranja brilhante com núcleo amarelo.
+		var fire_outer := SphereMesh.new()
+		fire_outer.radius = 0.28
+		fire_outer.height = 0.56
+		mi.mesh = fire_outer
+		var mat_fire := StandardMaterial3D.new()
+		mat_fire.albedo_color = Color(1.0, 0.45, 0.1)
+		mat_fire.emission_enabled = true
+		mat_fire.emission = Color(1.0, 0.4, 0.05)
+		mat_fire.emission_energy_multiplier = 2.5
+		mi.material_override = mat_fire
+		var core := MeshInstance3D.new()
+		var fire_core := SphereMesh.new()
+		fire_core.radius = 0.15
+		fire_core.height = 0.3
+		core.mesh = fire_core
+		var mat_core := StandardMaterial3D.new()
+		mat_core.albedo_color = Color(1.0, 0.9, 0.5)
+		mat_core.emission_enabled = true
+		mat_core.emission = Color(1.0, 0.85, 0.4)
+		mat_core.emission_energy_multiplier = 3.0
+		core.material_override = mat_core
+		mi.add_child(core)
 	return mi
 
 
@@ -108,13 +133,25 @@ func _process(delta: float) -> void:
 		rotation.y = atan2(dir.x, dir.z)
 		rotation.x = -atan2(vy, speed)
 	last_y = y
+	# Rastro de fogo enquanto a bola voa.
+	if style == "fireball":
+		trail_t -= delta
+		if trail_t <= 0.0:
+			trail_t = 0.06
+			Fx.burst(game, position, Color(1.0, 0.5, 0.1), 2)
 
 
 func _impact() -> void:
 	if mode == "explosion":
-		Fx.ring(game, point, color, area)
-		Fx.burst(game, point, Color(0.35, 0.35, 0.35), 8)
-		Fx.burst(game, point, Color(1.0, 0.6, 0.2), 6)
+		if style == "fireball":
+			# Explosão de fogo: anel laranja, faísca amarela e fumaça escura.
+			Fx.ring(game, point, Color(1.0, 0.5, 0.1), area)
+			Fx.burst(game, point, Color(1.0, 0.7, 0.2), 14)
+			Fx.burst(game, point, Color(0.25, 0.22, 0.2), 6)
+		else:
+			Fx.ring(game, point, color, area)
+			Fx.burst(game, point, Color(0.35, 0.35, 0.35), 8)
+			Fx.burst(game, point, Color(1.0, 0.6, 0.2), 6)
 		for c in game.combatants:
 			if c.alive and c.team != team:
 				var d := Vector2(c.position.x, c.position.z).distance_to(Vector2(point.x, point.z))

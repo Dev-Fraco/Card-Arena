@@ -15,6 +15,28 @@ const HIT_TIME := 0.12
 const HOVER_HEIGHT := 1.1
 const EXHAUST_INTERVAL := 0.25
 
+# Asas batendo: o vertex shader sobe e desce os vértices longe do corpo.
+const FLAP_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 base_color : source_color = vec4(0.35, 0.6, 0.3, 1.0);
+uniform float flap_amp = 0.0;
+uniform float flap_speed = 9.0;
+uniform float flap_phase = 0.0;
+
+void vertex() {
+	// Asas: quanto mais longe do corpo, mais sobem e descem.
+	float side = abs(VERTEX.x);
+	float w = smoothstep(0.3, 1.2, side);
+	VERTEX.y += sin(TIME * flap_speed + flap_phase) * flap_amp * w * side;
+}
+
+void fragment() {
+	ALBEDO = base_color.rgb;
+	ROUGHNESS = 0.8;
+}
+"""
+
 # Torre modelada (assets/towers/tower2.obj). Medidas do modelo original, em unidades do Blender:
 # base quadrada de ~8 de largura, centro em z = 3.46, topo em y = 17.43.
 const TOWER_MODEL_PATH := "res://assets/towers/tower2.obj"
@@ -85,6 +107,12 @@ var moved := false
 var exhaust_t := 0.0
 var has_aim := false
 var recoil_t := 0.0
+var hover_h := HOVER_HEIGHT    # altura de voo do modelo
+var mouth := Vector3.ZERO      # saída dos projéteis: y acima da base, z à frente
+var proj_style := "orb"
+var flap_amp := 0.0
+var flap_speed := 9.0
+var has_model := false
 
 # Visual
 var model: Node3D
@@ -130,6 +158,11 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	tower_lock = Balance.motion()["tower_lock"]
 	tower_mult = float(def.get("tower_mult", 1.0))
 	rarity_on = def.get("rarity", true)
+	hover_h = float(def.get("hover", HOVER_HEIGHT))
+	mouth = def.get("mouth", Vector3.ZERO)
+	proj_style = str(def.get("proj_style", "orb"))
+	flap_amp = float(def.get("flap_amp", 0.0))
+	flap_speed = float(def.get("flap_speed", 9.0))
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
@@ -141,6 +174,8 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 		color = color.lerp(Color(1.0, 0.3, 0.3), 0.45)
 	if is_tower:
 		_build_tower(def)
+	elif def.has("model") and ResourceLoader.exists(str(def["model"])):
+		_build_model(def, color)
 	else:
 		_build_placeholder(color)
 		model.position.y = HOVER_HEIGHT if flying else 0.0
@@ -218,6 +253,39 @@ func _build_placeholder(color: Color) -> void:
 	_cyl(model, 0.35, 0.4, 1.0, Vector3(0.0, 0.8, 0.0), color)
 	_sphere(model, 0.3, Vector3(0.0, 1.5, 0.0), color)
 	label_height = 2.6 if flying else 1.9
+
+
+# Personagem com modelo 3D (OBJ). A base do modelo fica em y = 0; voadores flutuam em hover_h.
+func _build_model(def: Dictionary, color: Color) -> void:
+	var mesh := load(str(def["model"])) as Mesh
+	var s: float = float(def.get("model_scale", 1.0))
+	var visual := Node3D.new()
+	visual.rotation.y = deg_to_rad(float(def.get("model_yaw", 0.0)))
+	model.add_child(visual)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.scale = Vector3.ONE * s
+	if flap_amp > 0.0:
+		mi.material_override = _flap_material(color, flap_amp, flap_speed)
+	else:
+		mi.material_override = _mat(color)
+	visual.add_child(mi)
+	model.position.y = hover_h if flying else 0.0
+	has_model = true
+	var top: float = mesh.get_aabb().end.y * s
+	label_height = (hover_h if flying else 0.0) + top + 0.6
+
+
+func _flap_material(color: Color, amp: float, speed: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = FLAP_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("base_color", color)
+	mat.set_shader_parameter("flap_amp", amp)
+	mat.set_shader_parameter("flap_speed", speed)
+	mat.set_shader_parameter("flap_phase", randf() * TAU)
+	return mat
 
 
 func _build_tower(def: Dictionary) -> void:
@@ -506,7 +574,7 @@ func _resolve_strike(target) -> void:
 					deal_damage(c, damage)
 		"explosion":
 			if proj_speed > 0.0 and target != null:
-				_launch(target, "explosion")
+				_launch(target, "explosion", proj_style)
 			elif target != null:
 				var point: Vector3 = target.position
 				Fx.ring(game, point, team_color, area)
@@ -539,6 +607,8 @@ func _launch(target, mode: String, style: String = "orb", arc: float = 0.0) -> v
 	p.style = style
 	game.add_child(p)
 	p.setup(game, self, team, _muzzle(), aim, proj_speed, mode, area, damage, team_color, arc)
+	if style == "fireball":
+		Fx.burst(game, _muzzle(), Color(1.0, 0.6, 0.2), 10)
 
 
 # Ponto de onde sai o tiro: arco/canhão no topo da torre, ou o peito do personagem.
@@ -546,6 +616,9 @@ func _muzzle() -> Vector3:
 	if is_tower and turret != null:
 		var fwd := Vector3(sin(turret.rotation.y), 0.0, cos(turret.rotation.y))
 		return turret.global_position + fwd * 0.7
+	if mouth != Vector3.ZERO:
+		var fwd := Vector3(facing.x, 0.0, facing.z).normalized()
+		return position + Vector3(0.0, model.position.y + mouth.y, 0.0) + fwd * mouth.z
 	return position + Vector3(0.0, 1.0, 0.0)
 
 
@@ -775,7 +848,7 @@ func _animate_char(delta: float, now_speed: float, running: bool) -> void:
 	elif not flying:
 		bob = sin(anim_t * 2.0) * 0.01
 
-	var hover := HOVER_HEIGHT if flying else 0.0
+	var hover := hover_h if flying else 0.0
 	if flying:
 		hover += sin(anim_t * 3.0) * 0.12
 	var arc := 0.0

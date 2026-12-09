@@ -15,7 +15,7 @@ const START_ELIXIR := 5.0
 
 # Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
 # Personagens cadastrados. Vazio até os novos modelos serem enviados.
-var POOL: Array = ["esqueleto"]
+var POOL: Array = ["esqueleto", "dragao"]
 var DEFS = Balance.defs()
 
 var started := false
@@ -484,7 +484,7 @@ func _portrait(id: String) -> Texture2D:
 	var look_y := 1.8 if flying else 1.2
 	var cam := Camera3D.new()
 	cam.fov = 28.0
-	cam.position = Vector3(0.0, look_y, 5.2)
+	cam.position = Vector3(0.0, look_y, float(DEFS[id].get("portrait_dist", 5.2)))
 	vp.add_child(cam)
 	cam.current = true
 	cam.look_at(Vector3(0.0, look_y - 0.2, 0.0), Vector3.UP)
