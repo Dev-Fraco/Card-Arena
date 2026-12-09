@@ -25,7 +25,6 @@ jobs:
           SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -1)
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          echo "GODOT_ANDROID_SDK_PATH=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Baixar Godot e templates de exportação
         run: |
@@ -45,37 +44,11 @@ jobs:
           unzip -q templates.tpz -d tpz
           mv tpz/templates/* "$TEMPLATES_DIR/"
 
-      - name: Criar keystore de debug
-        run: |
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/debug.keystore" \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Diagnóstico - validação do export Android na Godot
-        run: |
-          mkdir -p /tmp/gsrc && cd /tmp/gsrc
-          curl -fL -o src.tar.gz "https://github.com/godotengine/godot/archive/refs/tags/${GODOT_RELEASE}.tar.gz"
-          tar -xzf src.tar.gz --wildcards '*platform/android/export/export_plugin.cpp' '*editor/export/editor_export_platform.cpp' '*editor/editor_node.cpp' || true
-          F=$(find . -name export_plugin.cpp | head -1)
-          echo "=== has_valid_export_configuration ==="
-          echo "bytes:"; wc -c "$F"; wc -l "$F"
-          sed -n '2386,2448p' "$F" | grep -v '^\s*$' | cut -c1-200
-          echo "=== checks ==="
-          tr -d '\r' < "$F" | grep -n "sdk_path\|build_tools\|apksigner\|zipalign\|err += \|err = \|r_error\|valid = \|return valid\|r_missing" | head -120
-          echo "=== editor_export_platform cannot export ==="
-          G=$(find . -name editor_export_platform.cpp | head -1)
-          grep -n "due to configuration errors" -B12 "$G" | head -40
-
       - name: Exportar APK
-        env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           set -e
-          # Configurações do editor para a exportação headless (SDK, Java e keystore).
+          # Caminhos do Android SDK e do Java para a exportação headless.
+          # Sem keystore manual: a Godot cria o keystore de debug sozinha.
           mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -83,22 +56,10 @@ jobs:
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
           EOF
-          echo "--- templates ---"
-          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable" || true
-          cat "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/version.txt" || true
-          echo "--- sdk ---"
-          ls "$ANDROID_HOME" "$ANDROID_HOME/build-tools" || true
-          echo "--- keystore ---"
-          ls -la "$RUNNER_TEMP/debug.keystore" || true
-          echo "--- presets ---"
-          cat export_presets.cfg | head -5
           mkdir -p build
           "$HOME/godot/godot" --headless --import || true
-          "$HOME/godot/godot" --headless --verbose --export-debug "Android" build/CardArena.apk
+          "$HOME/godot/godot" --headless --export-debug "Android" build/CardArena.apk
           ls -lh build
 
       - uses: actions/upload-artifact@v4
