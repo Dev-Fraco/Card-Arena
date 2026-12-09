@@ -1,11 +1,15 @@
 extends Node3D
-## Personagem em campo (também usado para as torres).
-## Poderes são automáticos e a raridade sobe conforme o desempenho na partida.
+## Personagem low poly (montado em código) ou torre.
+## Animações: andar, correr, atacar, pulo do jato, voar e bater asas.
 
-# Raridade por dano por segundo (DPS) desde o primeiro ataque.
 const TIER_DPS := [0.0, 10.0, 16.0, 24.0]
 const TIER_MULT := [1.0, 1.15, 1.3, 1.5]
 const TIER_COLORS := [Color(1, 1, 1), Color(0.4, 0.8, 1.0), Color(0.8, 0.5, 1.0), Color(1.0, 0.85, 0.3)]
+
+const ATTACK_ANIM_TIME := 0.3
+const DEATH_TIME := 0.7
+const DASH_TIME := 0.4
+const HOVER_HEIGHT := 1.1
 
 var id := ""
 var team := 0
@@ -38,9 +42,23 @@ var total_damage := 0.0
 var fight_time := 0.0
 var fighting := false
 var tier := 0
+var dying_t := 0.0
 
+# Animação
+var model: Node3D
 var label: Label3D
-var body: MeshInstance3D
+var label_height := 2.0
+var anim_t := 0.0
+var attack_t := 0.0
+var jump_t := 0.0
+var moved := false
+var legL: Node3D
+var legR: Node3D
+var armL: Node3D
+var armR: Node3D
+var wingL: Node3D
+var wingR: Node3D
+var flag_pivot: Node3D
 
 
 func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
@@ -63,57 +81,18 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	power = def.get("power", "")
 	position = Vector3(pos.x, 0.0, pos.z)
 
+	model = Node3D.new()
+	add_child(model)
+
 	var color: Color = def["color"]
-	# Inimigos ganham um tom avermelhado para diferenciar os lados.
 	if team == 1:
 		color = color.lerp(Color(1.0, 0.3, 0.3), 0.45)
-	var lift := 1.2 if flying else 0.0
-	_build_visual(def.get("shape", "capsule"), color, lift)
 
-
-func _build_visual(shape: String, color: Color, lift: float) -> void:
-	var mesh: Mesh
-	var y := 0.5
-	match shape:
-		"box":
-			var b := BoxMesh.new()
-			b.size = Vector3(1.1, 1.2, 1.1)
-			mesh = b
-			y = 0.6
-		"sphere":
-			var s := SphereMesh.new()
-			s.radius = 0.5
-			s.height = 1.0
-			mesh = s
-			y = 0.5
-		"tower":
-			var tb := BoxMesh.new()
-			tb.size = Vector3(1.4, 2.2, 1.4)
-			mesh = tb
-			y = 1.1
-		"king":
-			var kb := BoxMesh.new()
-			kb.size = Vector3(2.2, 2.4, 2.2)
-			mesh = kb
-			y = 1.2
-		_:
-			var c := CapsuleMesh.new()
-			c.radius = 0.4
-			c.height = 1.0
-			mesh = c
-			y = 0.5
-
-	var top := y * 2.0 + 0.9 + lift
-	y += lift
-
-	body = MeshInstance3D.new()
-	body.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.8
-	body.material_override = mat
-	body.position = Vector3(0.0, y, 0.0)
-	add_child(body)
+	if is_tower:
+		_build_tower(def)
+	else:
+		_build_character(unit_id, color)
+		model.position.y = HOVER_HEIGHT if flying else 0.0
 
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -121,11 +100,146 @@ func _build_visual(shape: String, color: Color, lift: float) -> void:
 	label.font_size = 40
 	label.pixel_size = 0.01
 	label.outline_size = 8
-	label.position = Vector3(0.0, top, 0.0)
+	label.position = Vector3(0.0, label_height, 0.0)
 	label.modulate = TIER_COLORS[0]
 	add_child(label)
 	_refresh_label()
 
+
+# ---------------------------------------------------------------- Montagem
+
+func _mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.95
+	return m
+
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = _mat(color)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _cyl(parent: Node3D, top_r: float, bottom_r: float, height: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = top_r
+	cm.bottom_radius = bottom_r
+	cm.height = height
+	mi.mesh = cm
+	mi.material_override = _mat(color)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
+	var p := Node3D.new()
+	p.position = pos
+	parent.add_child(p)
+	return p
+
+
+func _build_character(look: String, color: Color) -> void:
+	var skin := Color(1.0, 0.84, 0.7)
+	var dark := Color(0.15, 0.15, 0.18)
+	var torso_size := Vector3(0.55, 0.6, 0.36)
+	var torso_y := 0.9
+
+	# Articulações (pivôs) para as animações
+	legL = _pivot(model, Vector3(-0.2, 0.6, 0.0))
+	legR = _pivot(model, Vector3(0.2, 0.6, 0.0))
+	armL = _pivot(model, Vector3(-0.42, 1.1, 0.0))
+	armR = _pivot(model, Vector3(0.42, 1.1, 0.0))
+	wingL = _pivot(model, Vector3(-0.25, 1.05, -0.15))
+	wingR = _pivot(model, Vector3(0.25, 1.05, -0.15))
+
+	_box(legL, Vector3(0.22, 0.6, 0.25), Vector3(0.0, -0.3, 0.0), dark)
+	_box(legR, Vector3(0.22, 0.6, 0.25), Vector3(0.0, -0.3, 0.0), dark)
+	_box(armL, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
+	_box(armR, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
+
+	# Tronco e cabeça
+	match look:
+		"brutus":
+			torso_size = Vector3(0.7, 0.7, 0.45)
+			torso_y = 0.95
+		"ninja":
+			torso_size = Vector3(0.42, 0.6, 0.3)
+	_box(model, torso_size, Vector3(0.0, torso_y, 0.0), color)
+	_box(model, Vector3(0.42, 0.42, 0.42), Vector3(0.0, 1.37, 0.0), skin)
+	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(-0.1, 1.4, 0.22), dark)
+	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(0.1, 1.4, 0.22), dark)
+
+	# Detalhes de cada personagem
+	match look:
+		"brutus":
+			_box(model, Vector3(0.5, 0.16, 0.5), Vector3(0.0, 1.66, 0.0), Color(0.7, 0.7, 0.76))
+			_box(armL, Vector3(0.12, 0.7, 0.5), Vector3(-0.14, -0.25, 0.1), Color(0.8, 0.8, 0.86))
+		"ninja":
+			_box(model, Vector3(0.5, 0.12, 0.4), Vector3(0.0, 1.18, 0.0), Color(0.8, 0.1, 0.1))
+			_box(model, Vector3(0.44, 0.08, 0.44), Vector3(0.0, 1.5, 0.0), dark)
+		"volt":
+			_box(model, Vector3(0.14, 0.3, 0.04), Vector3(0.0, 0.95, 0.2), Color(1.0, 1.0, 0.45))
+			_box(model, Vector3(0.04, 0.3, 0.04), Vector3(0.0, 1.7, 0.0), Color(1.0, 1.0, 0.45))
+		"valk":
+			_box(model, Vector3(0.06, 0.3, 0.06), Vector3(-0.22, 1.6, 0.0), Color(0.95, 0.95, 0.9))
+			_box(model, Vector3(0.06, 0.3, 0.06), Vector3(0.22, 1.6, 0.0), Color(0.95, 0.95, 0.9))
+		"medic":
+			_box(model, Vector3(0.28, 0.08, 0.03), Vector3(0.0, 0.95, 0.19), Color(0.9, 0.15, 0.15))
+			_box(model, Vector3(0.08, 0.28, 0.03), Vector3(0.0, 0.95, 0.19), Color(0.9, 0.15, 0.15))
+		"hunter":
+			_box(model, Vector3(0.5, 0.1, 0.5), Vector3(0.0, 1.6, 0.0), Color(0.2, 0.5, 0.25))
+			_box(model, Vector3(0.18, 0.4, 0.12), Vector3(0.0, 1.0, -0.26), Color(0.4, 0.25, 0.1))
+		"fenix":
+			_box(wingL, Vector3(0.95, 0.08, 0.5), Vector3(-0.45, 0.0, 0.0), Color(1.0, 0.55, 0.1))
+			_box(wingR, Vector3(0.95, 0.08, 0.5), Vector3(0.45, 0.0, 0.0), Color(1.0, 0.55, 0.1))
+			_box(model, Vector3(0.45, 0.12, 0.35), Vector3(0.0, 0.75, -0.38), Color(1.0, 0.85, 0.2))
+			_cyl(model, 0.0, 0.12, 0.35, Vector3(0.0, 1.8, 0.0), Color(0.9, 0.2, 0.1))
+		"jet":
+			_box(wingL, Vector3(0.5, 0.07, 0.3), Vector3(-0.3, 0.0, 0.0), Color(0.6, 0.6, 0.65))
+			_box(wingR, Vector3(0.5, 0.07, 0.3), Vector3(0.3, 0.0, 0.0), Color(0.6, 0.6, 0.65))
+			_box(model, Vector3(0.16, 0.4, 0.16), Vector3(-0.18, 1.0, -0.26), Color(0.5, 0.5, 0.55))
+			_box(model, Vector3(0.16, 0.4, 0.16), Vector3(0.18, 1.0, -0.26), Color(0.5, 0.5, 0.55))
+			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(-0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
+			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
+
+	label_height = 1.9 if not flying else 2.6
+
+
+func _build_tower(def: Dictionary) -> void:
+	var king: bool = def.get("king", false)
+	var s := 1.35 if king else 1.0
+	var stone := Color(0.82, 0.8, 0.74)
+	var dark := Color(0.15, 0.15, 0.2)
+	var roof := Color(0.2, 0.5, 1.0) if team == 0 else Color(0.9, 0.25, 0.2)
+
+	# Base de pedra redonda
+	_cyl(model, 1.05 * s, 1.15 * s, 1.0 * s, Vector3(0.0, 0.5 * s, 0.0), stone)
+	# Corpo da torre
+	_box(model, Vector3(1.3, 1.6, 1.3) * s, Vector3(0.0, 1.8 * s, 0.0), stone)
+	# Ameias nos cantos
+	for c in [Vector3(-0.55, 0, -0.55), Vector3(0.55, 0, -0.55), Vector3(0.55, 0, 0.55), Vector3(-0.55, 0, 0.55)]:
+		_box(model, Vector3(0.3, 0.35, 0.3) * s, (c * s) + Vector3(0.0, 2.95 * s, 0.0), stone)
+	# Janela
+	_box(model, Vector3(0.3, 0.45, 0.05) * s, Vector3(0.0, 1.7 * s, 0.68 * s), dark)
+	# Telhado cônico na cor do time
+	_cyl(model, 0.0, 0.95 * s, 1.0 * s, Vector3(0.0, 3.5 * s, 0.0), roof)
+	# Mastro e bandeira que tremula
+	_box(model, Vector3(0.05, 0.9, 0.05) * s, Vector3(0.0, 4.45 * s, 0.0), dark)
+	flag_pivot = _pivot(model, Vector3(0.0, 4.8 * s, 0.0))
+	_box(flag_pivot, Vector3(0.5, 0.3, 0.03) * s, Vector3(0.27 * s, 0.0, 0.0), roof)
+
+	label_height = 5.4 * s
+
+
+# ---------------------------------------------------------------- Vida
 
 func _refresh_label() -> void:
 	label.text = str(maxi(0, int(hp)))
@@ -165,11 +279,26 @@ func take_damage(amount: float) -> void:
 	_refresh_label()
 	if hp <= 0.0:
 		alive = false
-		visible = false
+		dying_t = DEATH_TIME
+		label.visible = false
 
+
+# ---------------------------------------------------------------- Lógica
 
 func _process(delta: float) -> void:
-	if not alive or game == null or not game.started or game.game_over:
+	if game == null:
+		return
+
+	if not alive:
+		if dying_t > 0.0:
+			dying_t -= delta
+			_animate_death(delta)
+		return
+
+	if is_tower:
+		_animate_tower(delta)
+
+	if not game.started or game.game_over:
 		return
 
 	cooldown -= delta
@@ -180,6 +309,8 @@ func _process(delta: float) -> void:
 	marked_t -= delta
 	disabled_t -= delta
 	if disabled_t > 0.0:
+		if not is_tower:
+			_animate_char(delta, false, false)
 		return
 
 	if fighting:
@@ -188,20 +319,24 @@ func _process(delta: float) -> void:
 
 	var target = _find_target()
 	_auto_powers(target)
-	if target == null:
-		return
 
-	var to: Vector3 = target.position - position
-	to.y = 0.0
-	var dist := to.length()
+	moved = false
+	if target != null:
+		var to: Vector3 = target.position - position
+		to.y = 0.0
+		var dist := to.length()
+		if dist - target.radius <= attack_range:
+			if cooldown <= 0.0 and damage > 0.0:
+				_attack(target)
+		elif speed > 0.0:
+			var spd := speed * (1.6 if furia_t > 0.0 else 1.0)
+			position += to.normalized() * spd * delta
+			_clamp_to_arena()
+			moved = true
 
-	if dist - target.radius <= attack_range:
-		if cooldown <= 0.0 and damage > 0.0:
-			_attack(target)
-	elif speed > 0.0:
-		var spd := speed * (1.6 if furia_t > 0.0 else 1.0)
-		position += to.normalized() * spd * delta
-		_clamp_to_arena()
+	if not is_tower:
+		var running := furia_t > 0.0 or speed >= 1.8
+		_animate_char(delta, moved, running)
 
 
 func _clamp_to_arena() -> void:
@@ -212,6 +347,7 @@ func _clamp_to_arena() -> void:
 func _attack(target) -> void:
 	cooldown = attack_cd * (0.6 if furia_t > 0.0 else 1.0)
 	fighting = true
+	attack_t = ATTACK_ANIM_TIME
 	var out := damage
 	target.take_damage(out)
 	total_damage += out
@@ -272,6 +408,7 @@ func _auto_powers(target) -> void:
 					position += to.normalized() * step
 					_clamp_to_arena()
 					power_cd = 6.0
+					jump_t = DASH_TIME
 		_:
 			pass
 
@@ -316,3 +453,64 @@ func _can_hit_air() -> bool:
 
 func _flat_dist(c) -> float:
 	return Vector2(position.x, position.z).distance_to(Vector2(c.position.x, c.position.z))
+
+
+# ---------------------------------------------------------------- Animação
+
+func _animate_char(delta: float, walking: bool, running: bool) -> void:
+	anim_t += delta
+	attack_t = maxf(0.0, attack_t - delta)
+	jump_t = maxf(0.0, jump_t - delta)
+
+	# Pernas e braços balançam ao andar ou correr
+	var swing := 0.0
+	if walking:
+		var f := 13.0 if running else 8.5
+		var amp := 0.8 if running else 0.5
+		swing = sin(anim_t * f) * amp
+	elif not flying:
+		swing = sin(anim_t * 2.0) * 0.03  # respiração parada
+
+	legL.rotation.x = swing
+	legR.rotation.x = -swing
+	armL.rotation.x = -swing * 0.8
+
+	# Ataque: o braço direito sobe e golpeia para frente
+	if attack_t > 0.0:
+		var p := 1.0 - attack_t / ATTACK_ANIM_TIME
+		armR.rotation.x = lerpf(-2.4, 0.4, p)
+	else:
+		armR.rotation.x = swing * 0.8
+
+	# Asas batem quando voando
+	if flying:
+		wingL.rotation.z = sin(anim_t * 16.0) * 0.9
+		wingR.rotation.z = -sin(anim_t * 16.0) * 0.9
+	else:
+		wingL.rotation.z = 0.0
+		wingR.rotation.z = 0.0
+
+	# Altura: voo flutua, pulo do jato faz um arco
+	var hover := HOVER_HEIGHT if flying else 0.0
+	if flying:
+		hover += sin(anim_t * 3.0) * 0.12
+	var arc := 0.0
+	if jump_t > 0.0:
+		arc = sin(PI * clampf(1.0 - jump_t / DASH_TIME, 0.0, 1.0)) * 0.6
+	model.position.y = hover + arc
+
+
+func _animate_tower(delta: float) -> void:
+	anim_t += delta
+	if flag_pivot:
+		flag_pivot.rotation.y = sin(anim_t * 2.5) * 0.35
+
+
+func _animate_death(delta: float) -> void:
+	var p := 1.0 - dying_t / DEATH_TIME
+	if is_tower:
+		model.rotation.z = p * 0.5
+		model.position.y = -p * 0.8
+	else:
+		model.rotation.z = p * PI / 2.0
+		model.position.y = -p * 0.3

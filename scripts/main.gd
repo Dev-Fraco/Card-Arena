@@ -87,6 +87,7 @@ var DEFS = {
 
 var started := false
 var combatants: Array = []
+var dying: Array = []
 var player_picks: Array = []
 var player_hand: Array = []
 var player_queue: Array = []
@@ -158,11 +159,13 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- Arena
 
 func _build_arena() -> void:
+	# Câmera fixa, mais alta e inclinada. Mantém a largura fixa para caber em celular em pé.
 	camera = Camera3D.new()
-	camera.position = Vector3(0.0, 19.0, 15.0)
-	camera.fov = 50.0
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
+	camera.fov = 48.0
+	camera.position = Vector3(0.0, 20.0, 12.0)
 	add_child(camera)
-	camera.look_at(Vector3(0.0, 0.0, -1.0), Vector3.UP)
+	camera.look_at(Vector3(0.0, 0.0, 0.5), Vector3.UP)
 	camera.current = true
 
 	var sun := DirectionalLight3D.new()
@@ -269,13 +272,22 @@ func _screen_to_arena(p: Vector2):
 
 
 func _cleanup() -> void:
+	# Unidades mortas saem da lista de combate, mas ficam na cena até a animação de queda acabar.
 	var still_alive: Array = []
 	for c in combatants:
 		if c.alive:
 			still_alive.append(c)
 		else:
-			c.queue_free()
+			dying.append(c)
 	combatants = still_alive
+
+	var still_dying: Array = []
+	for c in dying:
+		if c.dying_t > 0.0:
+			still_dying.append(c)
+		else:
+			c.queue_free()
+	dying = still_dying
 
 
 func _count_towers(team: int, king_only: bool) -> int:
