@@ -1,7 +1,7 @@
 extends Node3D
-## Projétil com dano aplicado na chegada. Não atravessa torres inimigas.
+## Projétil com dano aplicado na chegada. Pode seguir um arco físico (flecha, canhão).
 
-const FLY_HEIGHT := 1.0
+const END_HEIGHT := 1.0   # altura do alvo (peito)
 
 var game = null
 var shooter = null
@@ -13,35 +13,68 @@ var mode := "single"   # "single" (alvo) ou "explosion" (área no ponto)
 var area := 0.0
 var dmg := 0.0
 var color := Color.WHITE
+var style := "orb"     # "orb", "arrow" ou "cannonball"; definir antes de setup()
+var arc_peak := 0.0    # altura extra do arco no meio do caminho (0 = reto)
+var start_y := 0.0
+var total := 0.01
+var last_y := 0.0
 
 
-func setup(g, shot_from, t_team: int, origin: Vector3, aim, aim_speed: float, m: String, area_r: float, damage: float, c: Color) -> void:
+func setup(g, shot_from, t_team: int, origin: Vector3, aim, aim_speed: float, m: String, area_r: float, damage: float, c: Color, arc: float = 0.0) -> void:
 	game = g
 	shooter = shot_from
 	team = t_team
-	position = Vector3(origin.x, FLY_HEIGHT, origin.z)
+	start_y = origin.y
+	last_y = origin.y
+	position = origin
 	speed = aim_speed
 	mode = m
 	area = area_r
 	dmg = damage
 	color = c
+	arc_peak = arc
 	if aim is Vector3:
 		point = aim
 	else:
 		target = aim
 		point = aim.position
+	total = maxf(0.01, Vector2(point.x - position.x, point.z - position.z).length())
 
+	add_child(_make_mesh())
+
+
+func _make_mesh() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.3
-	sm.height = 0.6
-	mi.mesh = sm
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.emission_enabled = true
 	mat.emission = color
 	mi.material_override = mat
-	add_child(mi)
+	match style:
+		"arrow":
+			# Haste de madeira apontando para frente (+Z) e penas na ponta de trás.
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.05, 0.05, 0.9)
+			mi.mesh = bm
+			var mat_wood := StandardMaterial3D.new()
+			mat_wood.albedo_color = Color(0.55, 0.38, 0.2)
+			mi.material_override = mat_wood
+		"cannonball":
+			var sm := SphereMesh.new()
+			sm.radius = 0.22
+			sm.height = 0.44
+			mi.mesh = sm
+			var mat_iron := StandardMaterial3D.new()
+			mat_iron.albedo_color = Color(0.12, 0.12, 0.13)
+			mat_iron.metallic = 0.6
+			mat_iron.roughness = 0.4
+			mi.material_override = mat_iron
+		_:
+			var sm2 := SphereMesh.new()
+			sm2.radius = 0.3
+			sm2.height = 0.6
+			mi.mesh = sm2
+	return mi
 
 
 func _process(delta: float) -> void:
@@ -60,13 +93,28 @@ func _process(delta: float) -> void:
 		_impact()
 		queue_free()
 		return
-	position += to.normalized() * step
+
+	var dir := to / dist
+	position += dir * step
+
+	# Altura: sai da origem, sobe até o pico do arco e desce até o alvo.
+	var progress := clampf(1.0 - dist / total, 0.0, 1.0)
+	var y := lerpf(start_y, END_HEIGHT, progress) + arc_peak * 4.0 * progress * (1.0 - progress)
+	position.y = y
+
+	# Orienta a flecha na direção do voo.
+	if style == "arrow" and delta > 0.0:
+		var vy := (y - last_y) / delta
+		rotation.y = atan2(dir.x, dir.z)
+		rotation.x = -atan2(vy, speed)
+	last_y = y
 
 
 func _impact() -> void:
 	if mode == "explosion":
 		Fx.ring(game, point, color, area)
-		Fx.burst(game, point, color, 8)
+		Fx.burst(game, point, Color(0.35, 0.35, 0.35), 8)
+		Fx.burst(game, point, Color(1.0, 0.6, 0.2), 6)
 		for c in game.combatants:
 			if c.alive and c.team != team:
 				var d := Vector2(c.position.x, c.position.z).distance_to(Vector2(point.x, point.z))

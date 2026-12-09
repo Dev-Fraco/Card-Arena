@@ -8,7 +8,7 @@ const TIER_DPS := [0.0, 10.0, 16.0, 24.0]
 const TIER_MULT := [1.0, 1.15, 1.3, 1.5]
 const TIER_COLORS := [Color(1, 1, 1), Color(0.4, 0.8, 1.0), Color(0.8, 0.5, 1.0), Color(1.0, 0.85, 0.3)]
 
-const WINDUP := 0.15          # preparação antes do golpe
+const WINDUP := 0.15          # preparação padrão antes do golpe
 const ATTACK_ANIM_TIME := 0.35
 const DEATH_TIME := 0.8
 const HIT_TIME := 0.12
@@ -25,6 +25,8 @@ var damage := 0.0
 var cd := 1.0
 var attack_range := 1.0
 var speed := 0.0
+var attack_move := 1.0
+var windup := WINDUP
 var aggro := 0.0
 var radius := 0.5
 var flying := false
@@ -34,7 +36,6 @@ var is_king := false
 var attack_type := "single"
 var area := 0.0
 var arc_half := 0.0
-var run_factor := 1.0
 var proj_speed := 0.0
 var power := ""
 var power_cd := 0.0
@@ -42,6 +43,7 @@ var power_dur := 0.0
 var power_value := 0.0
 var power_radius := 0.0
 var power_trigger := 0.0
+var tower_lock := true
 var alive := true
 var game = null
 
@@ -66,9 +68,13 @@ var jump_t := 0.0
 var windup_t := 0.0
 var strike_pending := false
 var strike_target = null
+var locked_tower = null
 var facing := Vector3(0.0, 0.0, -1.0)
+var vel := Vector3.ZERO
 var moved := false
 var exhaust_t := 0.0
+var has_aim := false
+var recoil_t := 0.0
 
 # Visual
 var model: Node3D
@@ -76,6 +82,7 @@ var label: Label3D
 var label_height := 2.0
 var bubble: MeshInstance3D
 var anim_t := 0.0
+var walk_phase := 0.0
 var legL: Node3D
 var legR: Node3D
 var armL: Node3D
@@ -83,6 +90,8 @@ var armR: Node3D
 var wingL: Node3D
 var wingR: Node3D
 var flag_pivot: Node3D
+var turret: Node3D
+var barrel: Node3D
 
 
 func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
@@ -96,6 +105,8 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	cd = float(def.get("cd", 1.0))
 	attack_range = float(def.get("range", 1.0))
 	speed = float(def.get("speed", 0.0))
+	attack_move = float(def.get("attack_move", 1.0))
+	windup = float(def.get("windup", WINDUP))
 	aggro = float(def.get("aggro", 0.0))
 	radius = float(def.get("radius", 0.5))
 	flying = def.get("flying", false)
@@ -105,7 +116,6 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	attack_type = def.get("attack", "single")
 	area = float(def.get("area", 0.0))
 	arc_half = deg_to_rad(float(def.get("arc_deg", 0.0))) * 0.5
-	run_factor = float(def.get("run_factor", 1.0))
 	proj_speed = float(def.get("proj_speed", 0.0))
 	power = def.get("power", "")
 	power_cd = float(def.get("power_cd", 0.0))
@@ -113,6 +123,7 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	power_value = float(def.get("power_value", 0.0))
 	power_radius = float(def.get("power_radius", 0.0))
 	power_trigger = float(def.get("power_trigger", 0.0))
+	tower_lock = Balance.motion()["tower_lock"]
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
@@ -265,6 +276,17 @@ func _build_tower(def: Dictionary) -> void:
 	flag_pivot = _pivot(model, Vector3(0.0, 4.8 * s, 0.0))
 	_box(flag_pivot, Vector3(0.5, 0.3, 0.03) * s, Vector3(0.27 * s, 0.0, 0.0), roof)
 
+	# Ponto de tiro: arqueiro (torre lateral) ou canhão (torre central) no topo.
+	turret = _pivot(model, Vector3(0.0, 4.0 * s, 0.0))
+	if king:
+		barrel = _pivot(turret, Vector3(0.0, 0.15, 0.0))
+		var b := _cyl(barrel, 0.22, 0.28, 1.4, Vector3(0.0, 0.0, 0.5), dark)
+		b.rotation.x = PI / 2.0
+	else:
+		# Arqueiro simples: corpo e arco.
+		_box(turret, Vector3(0.3, 0.5, 0.25), Vector3(0.0, 0.25, 0.0), Color(0.35, 0.45, 0.3))
+		_box(turret, Vector3(0.06, 0.8, 0.06), Vector3(0.0, 0.35, 0.3), Color(0.5, 0.35, 0.18))
+
 	label_height = 5.4 * s
 
 
@@ -332,18 +354,18 @@ func _process(delta: float) -> void:
 	if game == null:
 		return
 
+	if is_tower:
+		_animate_tower(delta)
+
 	if not alive:
 		if dying_t > 0.0:
 			dying_t -= delta
 			_animate_death(delta)
 		return
 
-	if is_tower:
-		_animate_tower(delta)
-
 	if not game.started or game.game_over:
 		if not is_tower:
-			_animate_char(delta, false, false)
+			_animate_char(delta, 0.0, false)
 		return
 
 	cooldown -= delta
@@ -354,8 +376,9 @@ func _process(delta: float) -> void:
 	marked_t -= delta
 	disabled_t -= delta
 	if disabled_t > 0.0:
+		vel = Vector3.ZERO
 		if not is_tower:
-			_animate_char(delta, false, false)
+			_animate_char(delta, 0.0, false)
 		return
 
 	if fighting:
@@ -364,8 +387,9 @@ func _process(delta: float) -> void:
 
 	var target = _find_target()
 	_auto_powers(target)
+	has_aim = target != null and is_tower
 
-	moved = false
+	var want := Vector3.ZERO
 	if target != null:
 		var to := _flat_to(target)
 		var dist := to.length()
@@ -376,15 +400,18 @@ func _process(delta: float) -> void:
 		if dist <= attack_range + target.radius and cooldown <= 0.0 and damage > 0.0 and not strike_pending:
 			_start_attack(target)
 
-		# Persegue o alvo até a distância de parada. Corre um pouco mais devagar se estiver atacando.
+		# Persegue o alvo até a distância de parada. Anda mais devagar enquanto ataca.
 		if not is_tower and speed > 0.0 and dist > _stop_distance(target):
-			var spd := speed * (furia_mult() if furia_t > 0.0 else 1.0)
-			if attack_t > 0.0:
-				spd *= run_factor
-			var dir := _steer(to.normalized())
-			position += dir * spd * delta
-			_clamp_to_arena()
-			moved = true
+			var spd := speed
+			if furia_t > 0.0:
+				spd *= furia_mult()
+			if strike_pending or attack_t > 0.0:
+				spd *= attack_move
+			want = _steer(to.normalized()) * spd
+
+	# Movimento suave: acelera devagar e freia com mais força ao mudar de direção.
+	if not is_tower:
+		_move(want, delta)
 
 	# Golpe acontece depois da preparação.
 	if strike_pending:
@@ -393,16 +420,38 @@ func _process(delta: float) -> void:
 			strike_pending = false
 			_resolve_strike(strike_target)
 
-	if not is_tower:
+	if is_tower:
+		if recoil_t > 0.0:
+			recoil_t -= delta
+	else:
 		_separate()
+		var now_speed := Vector2(vel.x, vel.z).length()
+		if now_speed > 0.05:
+			facing = Vector3(vel.x, 0.0, vel.z).normalized()
 		_face(facing, delta)
-		var running := furia_t > 0.0 or speed >= 1.8
-		_animate_char(delta, moved, running)
+		var running := furia_t > 0.0 or speed >= 3.0
+		_animate_char(delta, now_speed, running)
 		if flying:
 			exhaust_t -= delta
 			if exhaust_t <= 0.0:
 				exhaust_t = EXHAUST_INTERVAL
 				Fx.burst(game, position + Vector3(0.0, 0.3, 0.0), Color(0.85, 0.85, 0.9), 1)
+
+
+# Aceleração e desaceleração controladas pelo arquivo de balanceamento.
+func _move(want: Vector3, delta: float) -> void:
+	var m := Balance.motion()
+	var accel: float = m["accel"]
+	var decel: float = m["decel"]
+	var aligned := vel.length() < 0.01 or want.length() < 0.01 or want.normalized().dot(vel.normalized()) > 0.5
+	var rate := decel
+	if want.length() > vel.length() and aligned:
+		rate = accel
+	vel = vel.move_toward(want, rate * delta)
+	moved = vel.length() > 0.05
+	if moved:
+		position += vel * delta
+		_clamp_to_arena()
 
 
 func furia_mult() -> float:
@@ -420,7 +469,7 @@ func _start_attack(target) -> void:
 	fighting = true
 	attack_t = ATTACK_ANIM_TIME
 	strike_pending = true
-	windup_t = WINDUP
+	windup_t = windup
 	strike_target = target
 
 
@@ -436,7 +485,7 @@ func _resolve_strike(target) -> void:
 			if proj_speed > 0.0:
 				if target != null:
 					_launch(target, "single")
-			elif target != null and is_instance_valid(target) and target.alive and _flat_dist(target) <= attack_range + target.radius + 0.3:
+			elif target != null and _flat_dist(target) <= attack_range + target.radius + 0.3:
 				Fx.slash(game, position, facing, team_color, 0.8)
 				deal_damage(target, damage)
 		"circle":
@@ -453,8 +502,7 @@ func _resolve_strike(target) -> void:
 					continue
 				if c.flying and not _can_hit_air():
 					continue
-				var d := _flat_dist(c)
-				if d > attack_range + c.radius:
+				if _flat_dist(c) > attack_range + c.radius:
 					continue
 				var dir := _flat_to(c)
 				if dir.length() < 0.01:
@@ -464,7 +512,7 @@ func _resolve_strike(target) -> void:
 		"explosion":
 			if proj_speed > 0.0 and target != null:
 				_launch(target, "explosion")
-			elif target != null and is_instance_valid(target):
+			elif target != null:
 				var point: Vector3 = target.position
 				Fx.ring(game, point, team_color, area)
 				for c in game.combatants:
@@ -472,19 +520,38 @@ func _resolve_strike(target) -> void:
 						var d := Vector2(c.position.x, c.position.z).distance_to(Vector2(point.x, point.z))
 						if d <= area + c.radius:
 							deal_damage(c, damage)
+		"arrow":
+			# Flecha física da torre lateral: arco, dano no alvo.
+			if target != null:
+				_launch(target, "single", "arrow", 0.8)
+		"cannon":
+			# Canhão da torre central: recuo, fumaça e explosão em área no ponto de impacto.
+			if target != null:
+				recoil_t = 0.5
+				Fx.burst(game, _muzzle(), Color(0.45, 0.45, 0.45), 8)
+				_launch(target, "explosion", "cannonball", 1.6)
 		_:
 			pass
 
 
 # Cria um projétil. Se houver torre inimiga no caminho, ela recebe o tiro.
-func _launch(target, mode: String) -> void:
+func _launch(target, mode: String, style: String = "orb", arc: float = 0.0) -> void:
 	var aim = target
 	var blocker = _find_blocker(position, target)
 	if blocker != null:
 		aim = blocker
 	var p = ProjectileScript.new()
+	p.style = style
 	game.add_child(p)
-	p.setup(game, self, team, position, aim, proj_speed, mode, area, damage, team_color)
+	p.setup(game, self, team, _muzzle(), aim, proj_speed, mode, area, damage, team_color, arc)
+
+
+# Ponto de onde sai o tiro: arco/canhão no topo da torre, ou o peito do personagem.
+func _muzzle() -> Vector3:
+	if is_tower and turret != null:
+		var fwd := Vector3(sin(turret.rotation.y), 0.0, cos(turret.rotation.y))
+		return turret.global_position + fwd * 0.7
+	return position + Vector3(0.0, 1.0, 0.0)
 
 
 # Procura uma torre inimiga entre o atirador e o alvo.
@@ -576,11 +643,18 @@ func _auto_powers(target) -> void:
 			pass
 
 
+# Escolhe o alvo. Personagens prioritizam inimigos próximos; quando não há nenhum,
+# travam numa torre inimiga e só trocam quando ela cair (se tower_lock estiver ligado).
 func _find_target():
+	# 1) Já travado numa torre: não troca por personagens.
+	if locked_tower != null:
+		if is_instance_valid(locked_tower) and locked_tower.alive:
+			return locked_tower
+		locked_tower = null
+
+	# 2) Inimigos próximos. Torres só miram personagens.
 	var best = null
 	var best_d := INF
-
-	# 1) Prioriza personagens inimigos dentro do alcance de percepção.
 	for c in game.combatants:
 		if c == self or not c.alive or c.team == team or c.is_tower:
 			continue
@@ -595,19 +669,23 @@ func _find_target():
 	if best != null:
 		return best
 
-	# 2) Torres não se movem: só atacam o que está perto.
+	# 3) Torres não se movem: sem inimigo por perto, não têm alvo.
 	if speed <= 0.0:
 		return null
 
-	# 3) Personagens sem inimigos por perto avançam para a torre inimiga mais próxima.
+	# 4) Sem inimigos por perto: avança para a torre inimiga mais próxima.
+	var tower = null
+	var tower_d := INF
 	for c in game.combatants:
 		if not c.alive or c.team == team or not c.is_tower:
 			continue
 		var d2 := _flat_dist(c)
-		if d2 < best_d:
-			best = c
-			best_d = d2
-	return best
+		if d2 < tower_d:
+			tower = c
+			tower_d = d2
+	if tower != null and tower_lock:
+		locked_tower = tower
+	return tower
 
 
 func _can_hit_air() -> bool:
@@ -620,7 +698,7 @@ func _steer(dir: Vector3) -> Vector3:
 	if flying:
 		return out.normalized()
 	for c in game.combatants:
-		if not c.alive or not c.is_tower:
+		if not c.alive or not c.is_tower or c == locked_tower:
 			continue
 		var tv := Vector2(position.x - c.position.x, position.z - c.position.z)
 		var d := tv.length()
@@ -686,17 +764,20 @@ func _flat_dist(c) -> float:
 
 # ---------------------------------------------------------------- Animação
 
-func _animate_char(delta: float, walking: bool, running: bool) -> void:
+func _animate_char(delta: float, now_speed: float, running: bool) -> void:
 	anim_t += delta
 	attack_t = maxf(0.0, attack_t - delta)
 	jump_t = maxf(0.0, jump_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
 
+	# A passada acompanha a velocidade real: sem deslizar nem correr parado.
 	var swing := 0.0
-	if walking:
-		var f := 13.0 if running else 8.5
-		var amp := 0.8 if running else 0.5
-		swing = sin(anim_t * f) * amp
+	if now_speed > 0.05:
+		walk_phase += delta * now_speed * 3.4
+		var amp := clampf(now_speed * 0.18, 0.0, 0.55)
+		if running:
+			amp *= 1.25
+		swing = sin(walk_phase) * amp
 	elif not flying:
 		swing = sin(anim_t * 2.0) * 0.03
 
@@ -739,6 +820,14 @@ func _animate_tower(delta: float) -> void:
 	hit_t = maxf(0.0, hit_t - delta)
 	if flag_pivot:
 		flag_pivot.rotation.y = sin(anim_t * 2.5) * 0.35
+	# Arqueiro/canhão gira para o inimigo e volta ao descanso quando não há alvo.
+	if turret != null:
+		var want := 0.0
+		if has_aim:
+			want = atan2(facing.x, facing.z)
+		turret.rotation.y = lerp_angle(turret.rotation.y, want, minf(1.0, delta * 6.0))
+	if barrel != null:
+		barrel.position.z = -0.35 * maxf(0.0, recoil_t / 0.5)
 	_apply_hit_scale()
 
 

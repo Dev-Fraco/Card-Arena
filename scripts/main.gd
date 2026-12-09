@@ -103,6 +103,7 @@ func _build_arena() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-60.0, 30.0, 0.0)
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
 
 	var env := Environment.new()
@@ -114,9 +115,8 @@ func _build_arena() -> void:
 	world_env.environment = env
 	add_child(world_env)
 
-	_add_box(Vector3(0.0, -0.1, 0.0), Vector3(2.0 * ARENA_X + 0.6, 0.2, 2.0 * ARENA_Z + 0.6), Color(0.5, 0.82, 0.4))
-	# Rio no meio da arena
-	_add_box(Vector3(0.0, 0.03, 0.0), Vector3(2.0 * ARENA_X, 0.06, 1.4), Color(0.35, 0.65, 0.95))
+	# Terreno, rio, pontes, caminhos, bases, árvores e pólen (scripts/arena_decor.gd)
+	ArenaDecor.build(self, ARENA_X, ARENA_Z)
 
 
 func _build_towers() -> void:
@@ -217,7 +217,8 @@ func _cleanup() -> void:
 	for c in dying:
 		if c.dying_t > 0.0:
 			still_dying.append(c)
-		else:
+		elif not c.is_tower:
+			# Torres destruídas ficam na arena como ruína; só personagens são removidos.
 			c.queue_free()
 	dying = still_dying
 
