@@ -61,9 +61,7 @@ jobs:
           F=$(find . -name export_plugin.cpp | head -1)
           echo "=== has_valid_export_configuration ==="
           echo "bytes:"; wc -c "$F"; wc -l "$F"
-          sed -n '2366,2368p' "$F" | od -c | head -12
-          awk 'NR>=2365 && NR<=2531 && length($0)>0 {c++} END {print "nonempty lines 2365-2531:", c+0}' "$F"
-          awk 'NR>=2365 && NR<=2531 && /valid|err/ {print NR": "$0}' "$F" | head -40 | cut -c1-200
+          sed -n '2386,2448p' "$F" | grep -v '^\s*$' | cut -c1-200
           echo "=== checks ==="
           tr -d '\r' < "$F" | grep -n "sdk_path\|build_tools\|apksigner\|zipalign\|err += \|err = \|r_error\|valid = \|return valid\|r_missing" | head -120
           echo "=== editor_export_platform cannot export ==="
