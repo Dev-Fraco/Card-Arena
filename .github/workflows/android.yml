@@ -53,6 +53,20 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Diagnóstico - validação do export Android na Godot
+        run: |
+          mkdir -p /tmp/gsrc && cd /tmp/gsrc
+          curl -fL -o src.tar.gz "https://github.com/godotengine/godot/archive/refs/tags/${GODOT_RELEASE}.tar.gz"
+          tar -xzf src.tar.gz --wildcards '*platform/android/export/export_plugin.cpp' '*editor/export/editor_export_platform.cpp' '*editor/editor_node.cpp' || true
+          F=$(find . -name export_plugin.cpp | head -1)
+          echo "=== has_valid_export_configuration ==="
+          awk '/::has_valid_export_configuration/{p=1} p{print; n++} n>140{exit}' "$F"
+          echo "=== get_android_sdk_path / keystore checks ==="
+          grep -n "sdk_path\|keystore\|build_tools\|err +=\|err =\|valid = \|return valid" "$F" | head -80
+          echo "=== editor_export_platform cannot export ==="
+          G=$(find . -name editor_export_platform.cpp | head -1)
+          grep -n "due to configuration errors" -B12 "$G" | head -40
+
       - name: Exportar APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
