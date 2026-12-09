@@ -14,7 +14,8 @@ const DECK_SIZE := 6
 const START_ELIXIR := 5.0
 
 # Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
-var POOL = ["brutus", "ninja", "volt", "valk", "medic", "hunter", "fenix", "jet"]
+# Personagens cadastrados. Vazio até os novos modelos serem enviados.
+var POOL: Array = []
 var DEFS = Balance.defs()
 
 var started := false
@@ -369,7 +370,7 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 
 	pick_count_label = Label.new()
 	pick_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pick_count_label.text = "0/%d escolhidos" % DECK_SIZE
+	pick_count_label.text = "0/%d escolhidos" % _deck_size()
 	v.add_child(pick_count_label)
 
 	var scroll := ScrollContainer.new()
@@ -383,6 +384,8 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(grid)
 
+	if POOL.is_empty():
+		grid.add_child(_stat_label("Nenhum personagem cadastrado ainda."))
 	for id in POOL:
 		var btn := _make_card(id)
 		btn.pressed.connect(_on_pick.bind(id, btn))
@@ -391,7 +394,7 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 	start_button = Button.new()
 	start_button.text = "Começar"
 	start_button.custom_minimum_size = Vector2(0.0, 90.0)
-	start_button.disabled = true
+	start_button.disabled = _deck_size() != 0
 	start_button.pressed.connect(_on_start)
 	v.add_child(start_button)
 
@@ -503,13 +506,18 @@ func _on_pick(id: String, btn: Button) -> void:
 		player_picks.append(id)
 	else:
 		player_picks.erase(id)
-	pick_count_label.text = "%d/%d escolhidos" % [player_picks.size(), DECK_SIZE]
+	pick_count_label.text = "%d/%d escolhidos" % [player_picks.size(), _deck_size()]
 	btn.modulate = Color(1.0, 0.92, 0.5) if btn.button_pressed else Color.WHITE
-	start_button.disabled = player_picks.size() != DECK_SIZE
+	start_button.disabled = player_picks.size() != _deck_size()
+
+
+# Quantos personagens o jogador precisa escolher (até 6, conforme o que estiver cadastrado).
+func _deck_size() -> int:
+	return mini(DECK_SIZE, POOL.size())
 
 
 func _on_start() -> void:
-	if player_picks.size() != DECK_SIZE:
+	if player_picks.size() != _deck_size():
 		return
 	started = true
 	pick_panel.visible = false
@@ -553,6 +561,9 @@ func _refresh_ui() -> void:
 
 	for i in range(card_buttons.size()):
 		var btn: Button = card_buttons[i]
+		btn.visible = i < player_hand.size()
+		if i >= player_hand.size():
+			continue
 		var id: String = player_hand[i]
 		var def: Dictionary = DEFS[id]
 		btn.text = "%s\nCusto %d" % [def["name"], int(def["cost"])]

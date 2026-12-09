@@ -7,14 +7,14 @@ Protótipo de jogo de arena para Android, feito na Godot 4.3.
 - 3 torres por lado (2 princesas e 1 torre do rei)
 - Elixir por tempo (1 a cada 2,8 segundos, até 10)
 - Tela inicial: escolha 6 de 8 personagens
-- Personagens: BRUTUS, NINJA, VOLT, VALK, MEDIC, HUNTER, FÊNIX e JET
+- Personagens: removidos. Os novos serão cadastrados em `scripts/balance.gd`
 - Poderes automáticos, cada um com tempo de recarga
 - Raridade (Comum, Raro, Épico, Lendário) sobe conforme o dano por segundo na partida
 - Oponente controlado pela IA
 - Partida de 3 minutos; no tempo limite, vence quem tiver mais vida nas torres
 
 ## Regras principais
-- **Voadores:** FÊNIX e JET voam. Só podem ser atingidos por personagens que atacam o ar (HUNTER, torres e outros voadores).
+- **Voadores:** personagens com `flying` voam. Só podem ser atingidos por quem ataca o ar (torres, personagens com `anti_air` e outros voadores).
 - **Raridade:** começa em Comum e só sobe, nunca cai. Ao subir, o dano aumenta.
 
 ## Como gerar o APK sem PC

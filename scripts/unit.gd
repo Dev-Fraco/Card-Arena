@@ -1,6 +1,6 @@
 extends Node3D
 ## Personagem (ou torre) com movimento, combate, habilidades e animações.
-## Os atributos vêm de scripts/balance.gd.
+## Os atributos vêm de scripts/balance.gd. O visual de personagem virá dos modelos enviados.
 
 const ProjectileScript = preload("res://scripts/projectile.gd")
 
@@ -14,6 +14,14 @@ const DEATH_TIME := 0.8
 const HIT_TIME := 0.12
 const HOVER_HEIGHT := 1.1
 const EXHAUST_INTERVAL := 0.25
+
+# Torre modelada (assets/towers/tower2.obj). Medidas do modelo original, em unidades do Blender:
+# base quadrada de ~8 de largura, centro em z = 3.46, topo em y = 17.43.
+const TOWER_MODEL_PATH := "res://assets/towers/tower2.obj"
+const TOWER_MODEL_BASE := 8.0
+const TOWER_MODEL_TOP := 17.43
+const TOWER_MODEL_CENTER_Z := 3.46
+const TOWER_FOOTPRINT := 2.0   # largura da torre lateral em metros; a do rei é 1.35 vez maior
 
 var id := ""
 var team := 0
@@ -84,12 +92,6 @@ var label_height := 2.0
 var bubble: MeshInstance3D
 var anim_t := 0.0
 var walk_phase := 0.0
-var legL: Node3D
-var legR: Node3D
-var armL: Node3D
-var armR: Node3D
-var wingL: Node3D
-var wingR: Node3D
 var flag_pivot: Node3D
 var turret: Node3D
 var barrel: Node3D
@@ -138,7 +140,7 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	if is_tower:
 		_build_tower(def)
 	else:
-		_build_character(unit_id, color)
+		_build_placeholder(color)
 		model.position.y = HOVER_HEIGHT if flying else 0.0
 
 	if power == "escudo":
@@ -190,6 +192,18 @@ func _cyl(parent: Node3D, top_r: float, bottom_r: float, height: float, pos: Vec
 	return mi
 
 
+func _sphere(parent: Node3D, r: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	mi.mesh = sm
+	mi.material_override = _mat(color)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	var p := Node3D.new()
 	p.position = pos
@@ -197,67 +211,10 @@ func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
 	return p
 
 
-func _build_character(look: String, color: Color) -> void:
-	var skin := Color(1.0, 0.84, 0.7)
-	var dark := Color(0.15, 0.15, 0.18)
-	var torso_size := Vector3(0.55, 0.6, 0.36)
-	var torso_y := 0.9
-
-	legL = _pivot(model, Vector3(-0.2, 0.6, 0.0))
-	legR = _pivot(model, Vector3(0.2, 0.6, 0.0))
-	armL = _pivot(model, Vector3(-0.42, 1.1, 0.0))
-	armR = _pivot(model, Vector3(0.42, 1.1, 0.0))
-	wingL = _pivot(model, Vector3(-0.25, 1.05, -0.15))
-	wingR = _pivot(model, Vector3(0.25, 1.05, -0.15))
-
-	_box(legL, Vector3(0.22, 0.6, 0.25), Vector3(0.0, -0.3, 0.0), dark)
-	_box(legR, Vector3(0.22, 0.6, 0.25), Vector3(0.0, -0.3, 0.0), dark)
-	_box(armL, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
-	_box(armR, Vector3(0.2, 0.6, 0.2), Vector3(0.0, -0.3, 0.0), color)
-
-	match look:
-		"brutus":
-			torso_size = Vector3(0.7, 0.7, 0.45)
-			torso_y = 0.95
-		"ninja":
-			torso_size = Vector3(0.42, 0.6, 0.3)
-	_box(model, torso_size, Vector3(0.0, torso_y, 0.0), color)
-	_box(model, Vector3(0.42, 0.42, 0.42), Vector3(0.0, 1.37, 0.0), skin)
-	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(-0.1, 1.4, 0.22), dark)
-	_box(model, Vector3(0.08, 0.08, 0.03), Vector3(0.1, 1.4, 0.22), dark)
-
-	match look:
-		"brutus":
-			_box(model, Vector3(0.5, 0.16, 0.5), Vector3(0.0, 1.66, 0.0), Color(0.7, 0.7, 0.76))
-			_box(armL, Vector3(0.12, 0.7, 0.5), Vector3(-0.14, -0.25, 0.1), Color(0.8, 0.8, 0.86))
-		"ninja":
-			_box(model, Vector3(0.5, 0.12, 0.4), Vector3(0.0, 1.18, 0.0), Color(0.8, 0.1, 0.1))
-			_box(model, Vector3(0.44, 0.08, 0.44), Vector3(0.0, 1.5, 0.0), dark)
-		"volt":
-			_box(model, Vector3(0.14, 0.3, 0.04), Vector3(0.0, 0.95, 0.2), Color(1.0, 1.0, 0.45))
-			_box(model, Vector3(0.04, 0.3, 0.04), Vector3(0.0, 1.7, 0.0), Color(1.0, 1.0, 0.45))
-		"valk":
-			_box(model, Vector3(0.06, 0.3, 0.06), Vector3(-0.22, 1.6, 0.0), Color(0.95, 0.95, 0.9))
-			_box(model, Vector3(0.06, 0.3, 0.06), Vector3(0.22, 1.6, 0.0), Color(0.95, 0.95, 0.9))
-		"medic":
-			_box(model, Vector3(0.28, 0.08, 0.03), Vector3(0.0, 0.95, 0.19), Color(0.9, 0.15, 0.15))
-			_box(model, Vector3(0.08, 0.28, 0.03), Vector3(0.0, 0.95, 0.19), Color(0.9, 0.15, 0.15))
-		"hunter":
-			_box(model, Vector3(0.5, 0.1, 0.5), Vector3(0.0, 1.6, 0.0), Color(0.2, 0.5, 0.25))
-			_box(model, Vector3(0.18, 0.4, 0.12), Vector3(0.0, 1.0, -0.26), Color(0.4, 0.25, 0.1))
-		"fenix":
-			_box(wingL, Vector3(0.95, 0.08, 0.5), Vector3(-0.45, 0.0, 0.0), Color(1.0, 0.55, 0.1))
-			_box(wingR, Vector3(0.95, 0.08, 0.5), Vector3(0.45, 0.0, 0.0), Color(1.0, 0.55, 0.1))
-			_box(model, Vector3(0.45, 0.12, 0.35), Vector3(0.0, 0.75, -0.38), Color(1.0, 0.85, 0.2))
-			_cyl(model, 0.0, 0.12, 0.35, Vector3(0.0, 1.8, 0.0), Color(0.9, 0.2, 0.1))
-		"jet":
-			_box(wingL, Vector3(0.5, 0.07, 0.3), Vector3(-0.3, 0.0, 0.0), Color(0.6, 0.6, 0.65))
-			_box(wingR, Vector3(0.5, 0.07, 0.3), Vector3(0.3, 0.0, 0.0), Color(0.6, 0.6, 0.65))
-			_box(model, Vector3(0.16, 0.4, 0.16), Vector3(-0.18, 1.0, -0.26), Color(0.5, 0.5, 0.55))
-			_box(model, Vector3(0.16, 0.4, 0.16), Vector3(0.18, 1.0, -0.26), Color(0.5, 0.5, 0.55))
-			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(-0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
-			_box(model, Vector3(0.2, 0.12, 0.2), Vector3(0.18, 0.7, -0.26), Color(1.0, 0.5, 0.1))
-
+# Marcador simples para um personagem que ainda não tem modelo próprio.
+func _build_placeholder(color: Color) -> void:
+	_cyl(model, 0.35, 0.4, 1.0, Vector3(0.0, 0.8, 0.0), color)
+	_sphere(model, 0.3, Vector3(0.0, 1.5, 0.0), color)
 	label_height = 2.6 if flying else 1.9
 
 
@@ -289,25 +246,8 @@ func _build_tower_procedural(def: Dictionary) -> void:
 
 	# Ponto de tiro: arqueiro (torre lateral) ou canhão (torre central) no topo.
 	turret = _pivot(model, Vector3(0.0, 4.0 * s, 0.0))
-	if king:
-		barrel = _pivot(turret, Vector3(0.0, 0.15, 0.0))
-		var b := _cyl(barrel, 0.22, 0.28, 1.4, Vector3(0.0, 0.0, 0.5), dark)
-		b.rotation.x = PI / 2.0
-	else:
-		# Arqueiro simples: corpo e arco.
-		_box(turret, Vector3(0.3, 0.5, 0.25), Vector3(0.0, 0.25, 0.0), Color(0.35, 0.45, 0.3))
-		_box(turret, Vector3(0.06, 0.8, 0.06), Vector3(0.0, 0.35, 0.3), Color(0.5, 0.35, 0.18))
-
+	_add_shooter(king)
 	label_height = 5.4 * s
-
-
-# Torre modelada (assets/towers/tower2.obj). Medidas do modelo original, em unidades do Blender:
-# base quadrada de ~8 de largura, centro em z = 3.46, topo em y = 17.43.
-const TOWER_MODEL_PATH := "res://assets/towers/tower2.obj"
-const TOWER_MODEL_BASE := 8.0
-const TOWER_MODEL_TOP := 17.43
-const TOWER_MODEL_CENTER_Z := 3.46
-const TOWER_FOOTPRINT := 2.0   # largura da torre lateral em metros; a do rei é 1.35 vez maior
 
 
 func _build_tower_model(king: bool, s: float) -> void:
@@ -322,6 +262,17 @@ func _build_tower_model(king: bool, s: float) -> void:
 	# Topo da torre: arqueiro (lateral) ou canhão (central) e a bandeira do time.
 	var top: float = TOWER_MODEL_TOP * k
 	turret = _pivot(model, Vector3(0.0, top, 0.0))
+	_add_shooter(king)
+
+	flag_pivot = _pivot(model, Vector3(0.0, top + 0.6, 0.0))
+	_box(flag_pivot, Vector3(0.5, 0.3, 0.03), Vector3(0.27, 0.0, 0.0), team_color)
+	_box(model, Vector3(0.04, 0.6, 0.04), Vector3(0.0, top + 0.3, 0.0), Color(0.15, 0.15, 0.2))
+
+	label_height = top + 1.2
+
+
+# Arqueiro simples (torre lateral) ou canhão (torre central), montados no ponto de tiro.
+func _add_shooter(king: bool) -> void:
 	if king:
 		barrel = _pivot(turret, Vector3(0.0, 0.15, 0.0))
 		var b := _cyl(barrel, 0.22, 0.28, 1.4, Vector3(0.0, 0.0, 0.5), Color(0.15, 0.15, 0.2))
@@ -329,12 +280,6 @@ func _build_tower_model(king: bool, s: float) -> void:
 	else:
 		_box(turret, Vector3(0.3, 0.5, 0.25), Vector3(0.0, 0.25, 0.0), Color(0.35, 0.45, 0.3))
 		_box(turret, Vector3(0.06, 0.8, 0.06), Vector3(0.0, 0.35, 0.3), Color(0.5, 0.35, 0.18))
-
-	flag_pivot = _pivot(model, Vector3(0.0, top + 0.6, 0.0))
-	_box(flag_pivot, Vector3(0.5, 0.3, 0.03), Vector3(0.27, 0.0, 0.0), team_color)
-	_box(model, Vector3(0.04, 0.6, 0.04), Vector3(0.0, top + 0.3, 0.0), Color(0.15, 0.15, 0.2))
-
-	label_height = top + 1.2
 
 
 # ---------------------------------------------------------------- Vida
@@ -361,7 +306,7 @@ func take_damage(amount: float) -> void:
 	hp -= amt
 	hit_t = HIT_TIME
 
-	# Renascer (Fênix): volta uma vez com a porcentagem de vida configurada.
+	# Renascer: volta uma vez com a porcentagem de vida configurada.
 	if hp <= 0.0 and power == "renascer" and not revived:
 		revived = true
 		hp = max_hp * power_value
@@ -691,7 +636,7 @@ func _auto_powers(target) -> void:
 			pass
 
 
-# Escolhe o alvo. Personagens prioritizam inimigos próximos; quando não há nenhum,
+# Escolhe o alvo. Personagens priorizam inimigos próximos; quando não há nenhum,
 # travam numa torre inimiga e só trocam quando ela cair (se tower_lock estiver ligado).
 func _find_target():
 	# 1) Já travado numa torre: não troca por personagens.
@@ -812,40 +757,21 @@ func _flat_dist(c) -> float:
 
 # ---------------------------------------------------------------- Animação
 
+# Animação genérica de personagem: balanço no ritmo da velocidade real, voo e pulo.
 func _animate_char(delta: float, now_speed: float, running: bool) -> void:
 	anim_t += delta
 	attack_t = maxf(0.0, attack_t - delta)
 	jump_t = maxf(0.0, jump_t - delta)
 	hit_t = maxf(0.0, hit_t - delta)
 
-	# A passada acompanha a velocidade real: sem deslizar nem correr parado.
-	var swing := 0.0
+	var bob := 0.0
 	if now_speed > 0.05:
 		walk_phase += delta * now_speed * 3.4
-		var amp := clampf(now_speed * 0.18, 0.0, 0.55)
+		bob = absf(sin(walk_phase)) * clampf(now_speed * 0.04, 0.0, 0.08)
 		if running:
-			amp *= 1.25
-		swing = sin(walk_phase) * amp
+			bob *= 1.3
 	elif not flying:
-		swing = sin(anim_t * 2.0) * 0.03
-
-	legL.rotation.x = swing
-	legR.rotation.x = -swing
-	armL.rotation.x = -swing * 0.8
-
-	# Ataque: prepara (braço para trás) e golpeia para frente.
-	if attack_t > 0.0:
-		var p := 1.0 - attack_t / ATTACK_ANIM_TIME
-		armR.rotation.x = lerpf(-2.4, 0.4, p)
-	else:
-		armR.rotation.x = swing * 0.8
-
-	if flying:
-		wingL.rotation.z = sin(anim_t * 16.0) * 0.9
-		wingR.rotation.z = -sin(anim_t * 16.0) * 0.9
-	else:
-		wingL.rotation.z = 0.0
-		wingR.rotation.z = 0.0
+		bob = sin(anim_t * 2.0) * 0.01
 
 	var hover := HOVER_HEIGHT if flying else 0.0
 	if flying:
@@ -853,9 +779,9 @@ func _animate_char(delta: float, now_speed: float, running: bool) -> void:
 	var arc := 0.0
 	if jump_t > 0.0:
 		arc = sin(PI * clampf(1.0 - jump_t / power_dur, 0.0, 1.0)) * 0.6
-	model.position.y = hover + arc
+	model.position.y = hover + bob + arc
 
-	# Escudo e cor de marcado (Hunter)
+	# Escudo e cor de marcado (Rastreador)
 	if bubble != null:
 		bubble.visible = shield_t > 0.0
 	label.modulate = Color(1.0, 0.35, 0.35) if marked_t > 0.0 else TIER_COLORS[tier]
