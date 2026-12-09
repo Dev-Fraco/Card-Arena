@@ -44,6 +44,7 @@ var pick_count_label: Label
 var start_button: Button
 var result_panel: PanelContainer
 var result_label: Label
+var home: HomeMenu
 
 
 func _ready() -> void:
@@ -314,6 +315,12 @@ func _build_ui() -> void:
 		card_buttons.append(btn)
 
 	_build_pick_panel(layer)
+	pick_panel.visible = false
+
+	# Tela inicial (scripts/home_menu.gd): BATALHAR abre a escolha dos personagens.
+	home = HomeMenu.new()
+	layer.add_child(home)
+	home.battle_pressed.connect(_open_pick)
 
 	result_panel = PanelContainer.new()
 	result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -387,6 +394,23 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 	start_button.disabled = true
 	start_button.pressed.connect(_on_start)
 	v.add_child(start_button)
+
+	var back := Button.new()
+	back.text = "Voltar"
+	back.custom_minimum_size = Vector2(0.0, 70.0)
+	back.pressed.connect(_close_pick)
+	v.add_child(back)
+
+
+func _open_pick() -> void:
+	home.visible = false
+	pick_panel.visible = true
+
+
+func _close_pick() -> void:
+	# A seleção fica guardada: as cartas continuam marcadas ao voltar.
+	pick_panel.visible = false
+	home.visible = true
 
 
 # Carta de escolha: retrato 3D do personagem, nome e os dois valores de dano.
