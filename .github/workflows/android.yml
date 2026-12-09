@@ -69,7 +69,9 @@ jobs:
           curl -fL -o src.tar.gz "https://github.com/godotengine/godot/archive/refs/tags/${GODOT_RELEASE}.tar.gz"
           tar -xzf src.tar.gz --wildcards '*platform/android/export/export_plugin.cpp' || true
           F=$(find . -name export_plugin.cpp | head -1)
-          sed -n '2449,2540p' "$F" | grep -v '^\s*$' | cut -c1-200
+          sed -n '2540,2600p' "$F" | grep -v '^\s*$' | cut -c1-200
+          echo "=== get_apksigner_path ==="
+          sed -n '2207,2313p' "$F" | grep -v '^\s*$' | cut -c1-200
 
       - uses: actions/upload-artifact@v4
         with:
