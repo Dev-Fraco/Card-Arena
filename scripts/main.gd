@@ -343,11 +343,11 @@ func _build_ui() -> void:
 # Tela inicial: o jogador escolhe 6 dos 8 personagens.
 func _build_pick_panel(layer: CanvasLayer) -> void:
 	pick_panel = PanelContainer.new()
-	pick_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pick_panel.offset_left = -300.0
-	pick_panel.offset_right = 300.0
-	pick_panel.offset_top = -380.0
-	pick_panel.offset_bottom = 380.0
+	pick_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pick_panel.offset_left = 14.0
+	pick_panel.offset_right = -14.0
+	pick_panel.offset_top = 14.0
+	pick_panel.offset_bottom = -14.0
 	layer.add_child(pick_panel)
 
 	var v := VBoxContainer.new()
@@ -365,19 +365,19 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 	pick_count_label.text = "0/%d escolhidos" % DECK_SIZE
 	v.add_child(pick_count_label)
 
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	v.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
 
 	for id in POOL:
-		var def: Dictionary = DEFS[id]
-		var btn := Button.new()
-		btn.toggle_mode = true
-		btn.text = "%s\n%s" % [def["name"], def["power_name"]]
-		btn.custom_minimum_size = Vector2(0.0, 100.0)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var btn := _make_card(id)
 		btn.pressed.connect(_on_pick.bind(id, btn))
 		grid.add_child(btn)
 
@@ -389,6 +389,88 @@ func _build_pick_panel(layer: CanvasLayer) -> void:
 	v.add_child(start_button)
 
 
+# Carta de escolha: retrato 3D do personagem, nome e os dois valores de dano.
+func _make_card(id: String) -> Button:
+	var def: Dictionary = DEFS[id]
+	var btn := Button.new()
+	btn.toggle_mode = true
+	btn.text = ""
+	btn.custom_minimum_size = Vector2(300.0, 380.0)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.clip_contents = true
+
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 4)
+	btn.add_child(v)
+
+	var pic := TextureRect.new()
+	pic.texture = _portrait(id)
+	pic.custom_minimum_size = Vector2(0.0, 240.0)
+	pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(pic)
+
+	var name_label := _stat_label(str(def["name"]))
+	name_label.add_theme_font_size_override("font_size", 28)
+	v.add_child(name_label)
+
+	var dmg_units := int(def["damage"])
+	var dmg_tower := int(round(float(def["damage"]) * float(def.get("tower_mult", 1.0))))
+	v.add_child(_stat_label("Dano em personagens: %d" % dmg_units))
+	v.add_child(_stat_label("Dano em torres: %d" % dmg_tower))
+	return btn
+
+
+func _stat_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 20)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+# Renderiza o personagem uma vez numa imagem fixa, usada como foto da carta.
+func _portrait(id: String) -> Texture2D:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(360, 260)
+	vp.transparent_bg = true
+	vp.own_world_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(vp)
+
+	var flying: bool = DEFS[id].get("flying", false)
+	var look_y := 1.8 if flying else 1.2
+	var cam := Camera3D.new()
+	cam.fov = 28.0
+	cam.position = Vector3(0.0, look_y, 5.2)
+	vp.add_child(cam)
+	cam.current = true
+	cam.look_at(Vector3(0.0, look_y - 0.2, 0.0), Vector3.UP)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
+	vp.add_child(sun)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.7, 0.7, 0.75)
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+
+	# Sem jogo ativo, o personagem só fica parado (não entra em combate).
+	var u = UnitScript.new()
+	vp.add_child(u)
+	u.setup(id, DEFS[id], 0, Vector3.ZERO, null)
+	u.label.visible = false
+	return vp.get_texture()
+
+
 func _on_pick(id: String, btn: Button) -> void:
 	if btn.button_pressed:
 		if player_picks.size() >= DECK_SIZE:
@@ -398,6 +480,7 @@ func _on_pick(id: String, btn: Button) -> void:
 	else:
 		player_picks.erase(id)
 	pick_count_label.text = "%d/%d escolhidos" % [player_picks.size(), DECK_SIZE]
+	btn.modulate = Color(1.0, 0.92, 0.5) if btn.button_pressed else Color.WHITE
 	start_button.disabled = player_picks.size() != DECK_SIZE
 
 

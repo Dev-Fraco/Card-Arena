@@ -44,6 +44,7 @@ var power_value := 0.0
 var power_radius := 0.0
 var power_trigger := 0.0
 var tower_lock := true
+var tower_mult := 1.0
 var alive := true
 var game = null
 
@@ -124,6 +125,7 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 	power_radius = float(def.get("power_radius", 0.0))
 	power_trigger = float(def.get("power_trigger", 0.0))
 	tower_lock = Balance.motion()["tower_lock"]
+	tower_mult = float(def.get("tower_mult", 1.0))
 	position = Vector3(pos.x, 0.0, pos.z)
 
 	model = Node3D.new()
@@ -341,8 +343,9 @@ func take_damage(amount: float) -> void:
 func deal_damage(victim, amount: float) -> void:
 	if not is_instance_valid(victim) or not victim.alive:
 		return
-	victim.take_damage(amount)
-	total_damage += amount
+	var amt: float = amount * (tower_mult if victim.is_tower else 1.0)
+	victim.take_damage(amt)
+	total_damage += amt
 	fighting = true
 	if not victim.alive and power == "furia":
 		furia_t = power_dur

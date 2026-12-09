@@ -28,6 +28,7 @@ extends RefCounted
 ##   power, power_cd, power_dur, power_value, power_radius, power_trigger
 ##
 ## Campos de torre:
+##   tower_mult    multiplicador do dano contra torres (padrão 1.0 = mesmo dano)
 ##   king          torre central (canhão)
 ##   hp, range, damage, cd, attack, area, proj_speed, windup
 ##
