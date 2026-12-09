@@ -465,7 +465,7 @@ func _resolve_strike(target) -> void:
 			if proj_speed > 0.0 and target != null:
 				_launch(target, "explosion")
 			elif target != null and is_instance_valid(target):
-				var point := target.position
+				var point: Vector3 = target.position
 				Fx.ring(game, point, team_color, area)
 				for c in game.combatants:
 					if c.alive and c.team != team and c.invis_t <= 0.0:
@@ -624,7 +624,7 @@ func _steer(dir: Vector3) -> Vector3:
 			continue
 		var tv := Vector2(position.x - c.position.x, position.z - c.position.z)
 		var d := tv.length()
-		var avoid := c.radius + radius + 1.0
+		var avoid: float = c.radius + radius + 1.0
 		if d < avoid and d > 0.01:
 			out += Vector3(tv.x, 0.0, tv.y) / d * ((avoid - d) / avoid) * 1.2
 	if out.length() < 0.001:
@@ -642,7 +642,7 @@ func _separate() -> void:
 			if flying:
 				continue
 			var tv := Vector3(position.x - c.position.x, 0.0, position.z - c.position.z)
-			var min_t := radius + c.radius
+			var min_t: float = radius + c.radius
 			var lt := tv.length()
 			if lt < min_t:
 				if lt < 0.001:
@@ -653,7 +653,7 @@ func _separate() -> void:
 		if flying != c.flying:
 			continue
 		var diff := Vector3(position.x - c.position.x, 0.0, position.z - c.position.z)
-		var min_d := radius + c.radius
+		var min_d: float = radius + c.radius
 		var len := diff.length()
 		if len < min_d:
 			if len < 0.001:

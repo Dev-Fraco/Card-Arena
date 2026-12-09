@@ -411,7 +411,7 @@ func _on_start() -> void:
 	player_hand = deck.slice(0, HAND_SIZE)
 	player_queue = deck.slice(HAND_SIZE)
 
-	var ai := POOL.duplicate()
+	var ai: Array = POOL.duplicate()
 	ai.shuffle()
 	ai_deck = ai.slice(0, DECK_SIZE)
 	_refresh_ui()
