@@ -23,17 +23,28 @@ uniform vec4 base_color : source_color = vec4(0.35, 0.6, 0.3, 1.0);
 uniform float flap_amp = 0.0;
 uniform float flap_speed = 9.0;
 uniform float flap_phase = 0.0;
+uniform sampler2D noise_tex : repeat_enable;
+uniform vec4 rim_color : source_color = vec4(0.6, 0.9, 0.5, 1.0);
+uniform float rim_power = 3.0;
+uniform float rim_strength = 0.35;
+varying vec3 obj_pos;
 
 void vertex() {
 	// Asas: quanto mais longe do corpo, mais sobem e descem.
 	float side = abs(VERTEX.x);
 	float w = smoothstep(0.3, 1.2, side);
 	VERTEX.y += sin(TIME * flap_speed + flap_phase) * flap_amp * w * side;
+	obj_pos = VERTEX;
 }
 
 void fragment() {
-	ALBEDO = base_color.rgb;
-	ROUGHNESS = 0.8;
+	float n = texture(noise_tex, obj_pos.xz * 0.9 + obj_pos.y * 0.4).r;
+	float m = texture(noise_tex, obj_pos.zy * 2.3 + vec2(0.37, 0.11)).r;
+	ALBEDO = base_color.rgb * (0.8 + 0.4 * n) * (0.92 + 0.16 * m);
+	ROUGHNESS = clamp(0.5 + 0.3 * (m - 0.5), 0.2, 1.0);
+	SPECULAR = 0.5;
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);
+	EMISSION = rim_color.rgb * fres * rim_strength;
 }
 """
 
@@ -116,6 +127,12 @@ var has_model := false
 var proj_arc := 0.0
 var model_textures: Dictionary = {}
 var fixed_target = null        # alvo mantido por unidades paradas (canhão)
+var knock := Vector3.ZERO      # velocidade do empurrão físico
+var fall_h := 0.0              # altura de queda de um voador que morreu
+var fall_v := 0.0
+var shadow: MeshInstance3D = null
+static var noise_cache: Texture2D = null
+static var shadow_cache: Texture2D = null
 
 # Visual
 var model: Node3D
@@ -189,6 +206,10 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 		bubble = Fx.bubble(1.1, Color(0.6, 0.8, 1.0))
 		model.add_child(bubble)
 
+	if not is_tower:
+		shadow = _make_shadow()
+		add_child(shadow)
+
 	label = Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
@@ -206,7 +227,14 @@ func setup(unit_id: String, def: Dictionary, t: int, pos: Vector3, g) -> void:
 func _mat(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
-	m.roughness = 0.95
+	m.roughness = 0.6
+	m.metallic_specular = 0.5
+	m.rim_enabled = true
+	m.rim = 0.35
+	m.rim_tint = 0.4
+	m.clearcoat_enabled = true
+	m.clearcoat = 0.25
+	m.clearcoat_roughness = 0.2
 	return m
 
 
@@ -308,6 +336,7 @@ func _flap_material(color: Color, amp: float, speed: float) -> ShaderMaterial:
 	mat.set_shader_parameter("flap_amp", amp)
 	mat.set_shader_parameter("flap_speed", speed)
 	mat.set_shader_parameter("flap_phase", randf() * TAU)
+	mat.set_shader_parameter("noise_tex", _noise_tex())
 	return mat
 
 
@@ -418,8 +447,20 @@ func take_damage(amount: float) -> void:
 	if hp <= 0.0:
 		alive = false
 		dying_t = DEATH_TIME
+		fall_h = model.position.y
+		fall_v = 0.0
 		label.visible = false
 		Fx.burst(game, position, team_color, 10)
+
+
+# Empurrão físico: o impacto afasta o personagem de quem bateu. Torres e unidades paradas não se movem.
+func push(origin: Vector3, strength: float) -> void:
+	if is_tower or speed <= 0.0 or not alive:
+		return
+	var dir := Vector3(position.x - origin.x, 0.0, position.z - origin.z)
+	if dir.length() < 0.01:
+		return
+	knock += dir.normalized() * strength * float(Balance.motion()["knock_force"])
 
 
 # Aplica dano de um ataque deste personagem e registra o resultado.
@@ -498,6 +539,12 @@ func _process(delta: float) -> void:
 	# Movimento suave: acelera devagar e freia com mais força ao mudar de direção.
 	if not is_tower:
 		_move(want, delta)
+
+	# Empurrão físico do impacto, freado pelo atrito.
+	if not is_tower and knock.length_squared() > 0.0001:
+		position += knock * delta
+		knock = knock.move_toward(Vector3.ZERO, float(Balance.motion()["knock_friction"]) * delta)
+		_clamp_to_arena()
 
 	# Golpe acontece depois da preparação.
 	if strike_pending:
@@ -920,6 +967,7 @@ func _animate_char(delta: float, now_speed: float, running: bool) -> void:
 	if jump_t > 0.0:
 		arc = sin(PI * clampf(1.0 - jump_t / power_dur, 0.0, 1.0)) * 0.6
 	model.position.y = hover + bob + arc
+	_update_shadow()
 
 	# Escudo e cor de marcado (Rastreador)
 	if bubble != null:
@@ -954,13 +1002,84 @@ func _apply_hit_scale() -> void:
 		model.scale = Vector3.ONE
 
 
-func _animate_death(_delta: float) -> void:
+func _animate_death(delta: float) -> void:
 	var p := 1.0 - dying_t / DEATH_TIME
 	if is_tower:
 		model.rotation.z = p * 0.5
 		model.position.y = -p * 0.8
+	elif flying:
+		# Voador caindo: gravidade real e um quique no chão.
+		var g: float = float(Balance.motion()["gravity"])
+		fall_v -= g * delta
+		fall_h += fall_v * delta
+		if fall_h <= 0.0:
+			fall_h = 0.0
+			if absf(fall_v) > 2.0:
+				fall_v = -fall_v * float(Balance.motion()["bounce"])
+				Fx.burst(game, position, Color(0.6, 0.55, 0.5), 8)
+			else:
+				fall_v = 0.0
+		model.position.y = fall_h
+		model.rotation.z = p * PI * 0.6
 	else:
 		model.rotation.z = p * PI / 2.0
 		model.position.y = -p * 0.3
 	# Desaparecimento: a figura encolhe e some no final
 	model.scale = Vector3.ONE * maxf(0.05, 1.0 - p * 0.7)
+	_update_shadow()
+
+
+# Sombra de contato: disco escuro e suave no chão. Encolhe conforme o personagem sobe.
+func _make_shadow() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	var size := radius * 2.6
+	pm.size = Vector2(size, size)
+	mi.mesh = pm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _shadow_tex()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.position = Vector3(0.0, 0.02, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _update_shadow() -> void:
+	if shadow == null:
+		return
+	var h := maxf(0.0, model.position.y)
+	shadow.scale = Vector3.ONE * clampf(1.0 - h * 0.12, 0.35, 1.0)
+	shadow.visible = alive or dying_t > 0.0
+
+
+static func _shadow_tex() -> Texture2D:
+	if shadow_cache == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(0.0, 0.0, 0.0, 0.6))
+		g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 128
+		gt.height = 128
+		shadow_cache = gt
+	return shadow_cache
+
+
+# Ruído procedural (compartilhado) para variar a cor e o brilho da superfície.
+static func _noise_tex() -> Texture2D:
+	if noise_cache == null:
+		var fn := FastNoiseLite.new()
+		fn.frequency = 0.04
+		var nt := NoiseTexture2D.new()
+		nt.noise = fn
+		nt.width = 256
+		nt.height = 256
+		nt.seamless = true
+		noise_cache = nt
+	return noise_cache

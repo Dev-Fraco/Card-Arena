@@ -156,15 +156,18 @@ func _impact() -> void:
 			if c.alive and c.team != team:
 				var d := Vector2(c.position.x, c.position.z).distance_to(Vector2(point.x, point.z))
 				if d <= area + c.radius:
-					_deal(c)
+					_deal(c, point, 1.0)
 	else:
 		Fx.burst(game, point, color, 5)
 		if target != null and is_instance_valid(target) and target.alive:
-			_deal(target)
+			_deal(target, (shooter.position if is_instance_valid(shooter) else point), 0.4)
 
 
-func _deal(victim) -> void:
+func _deal(victim, origin: Vector3, strength: float) -> void:
 	if is_instance_valid(shooter):
 		shooter.deal_damage(victim, dmg)
 	else:
 		victim.take_damage(dmg)
+	# Empurrão físico do impacto, a partir da origem do golpe.
+	if is_instance_valid(victim):
+		victim.push(origin, strength)

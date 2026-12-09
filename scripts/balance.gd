@@ -51,6 +51,10 @@ static func motion() -> Dictionary:
 		"accel": 2.2,        # aceleração em m/s² (suave, sem disparar)
 		"decel": 3.2,        # desaceleração e mudança de direção em m/s²
 		"tower_lock": true,  # true: quem escolheu uma torre não troca de alvo até ela cair
+		"knock_force": 3.2,      # força do empurrão de um impacto (m/s); diminui com a distância
+		"knock_friction": 14.0,  # atrito que freia o empurrão (m/s²)
+		"gravity": 18.0,         # gravidade de voadores que caem ao morrer (m/s²)
+		"bounce": 0.35,          # parte da velocidade que volta no quique ao cair (0 a 1)
 	}
 
 

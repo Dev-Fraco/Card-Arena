@@ -113,6 +113,12 @@ func _build_arena() -> void:
 	env.background_color = Color(0.6, 0.85, 1.0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.85, 0.85, 0.9)
+	# Cor de cinema (ACES) e névoa leve de profundidade.
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.75, 0.85, 0.95)
+	env.fog_density = 0.003
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
