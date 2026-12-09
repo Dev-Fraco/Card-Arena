@@ -3,12 +3,19 @@
 Protótipo de jogo de arena para Android, feito na Godot 4.3.
 
 ## O que tem no protótipo
-- Arena 3D cartoon com câmera fixa
+- Arena 3D cartoon com câmera fixa e um rio no meio
 - 3 torres por lado (2 princesas e 1 torre do rei)
 - Elixir por tempo (1 a cada 2,8 segundos, até 10)
-- Deck de 6 cartas: Guerreiro, Arqueira, Gigante, Bola de Fogo, Canhão e Fábrica de Goblins
+- Tela inicial: escolha 6 de 8 personagens
+- Personagens: BRUTUS, NINJA, VOLT, VALK, MEDIC, HUNTER, FÊNIX e JET
+- Poderes automáticos, cada um com tempo de recarga
+- Raridade (Comum, Raro, Épico, Lendário) sobe conforme o dano por segundo na partida
 - Oponente controlado pela IA
-- Partida de 3 minutos (no tempo limite, vence quem tiver mais vida nas torres)
+- Partida de 3 minutos; no tempo limite, vence quem tiver mais vida nas torres
+
+## Regras principais
+- **Voadores:** FÊNIX e JET voam. Só podem ser atingidos por personagens que atacam o ar (HUNTER, torres e outros voadores).
+- **Raridade:** começa em Comum e só sobe, nunca cai. Ao subir, o dano aumenta.
 
 ## Como gerar o APK sem PC
 1. Vá em **Actions** no GitHub.
@@ -21,6 +28,6 @@ Para instalar, é preciso permitir "instalar apps de fontes desconhecidas" no ce
 Abra a pasta do projeto na Godot 4.3 e rode a cena principal (`scenes/main.tscn`).
 
 ## Estrutura
-- `scripts/main.gd`: arena, IA, elixir, deck, interface e regras
-- `scripts/unit.gd`: tropas, construções e torres
+- `scripts/main.gd`: arena, pool de personagens, IA, elixir, interface e regras
+- `scripts/unit.gd`: personagens, poderes, raridade e torres
 - `.github/workflows/android.yml`: build do APK na nuvem

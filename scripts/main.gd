@@ -9,75 +9,93 @@ const MATCH_TIME := 180.0
 const ELIXIR_MAX := 10.0
 const ELIXIR_SECONDS := 2.8   # 1 de elixir a cada 2.8 segundos
 const HAND_SIZE := 4
+const DECK_SIZE := 6
 const START_ELIXIR := 5.0
 
-# Deck do jogador (6 cartas). A IA usa o mesmo conjunto.
-var DECK_IDS = ["guerreiro", "arqueira", "gigante", "bola_fogo", "canhao", "fabrica"]
+# Pool de 8 personagens. Cada jogador escolhe 6 antes da partida.
+var POOL = ["brutus", "ninja", "volt", "valk", "medic", "hunter", "fenix", "jet"]
 
 var DEFS = {
-	"guerreiro": {
-		"name": "Guerreiro", "kind": "unit", "cost": 3,
-		"hp": 120, "dmg": 14, "cd": 1.2, "range": 1.2, "speed": 1.6, "aggro": 3.5,
-		"radius": 0.45, "shape": "capsule", "color": Color(0.25, 0.55, 1.0),
-		"desc": "Corpo a corpo equilibrado",
+	"brutus": {
+		"name": "BRUTUS", "power_name": "Escudo de aço",
+		"power_desc": "Bloqueia parte do dano por alguns segundos.",
+		"kind": "unit", "cost": 3, "power": "escudo",
+		"hp": 220, "dmg": 12, "cd": 1.1, "range": 1.2, "speed": 1.3, "aggro": 3.5,
+		"radius": 0.55, "shape": "box", "color": Color(0.55, 0.55, 0.62),
 	},
-	"arqueira": {
-		"name": "Arqueira", "kind": "unit", "cost": 3,
-		"hp": 60, "dmg": 9, "cd": 1.0, "range": 4.5, "speed": 1.3, "aggro": 5.5,
-		"radius": 0.4, "shape": "capsule", "color": Color(0.4, 0.85, 0.4),
-		"desc": "Ataca de longe, mas é frágil",
+	"ninja": {
+		"name": "NINJA", "power_name": "Desaparecimento",
+		"power_desc": "Fica invisível por um curto período.",
+		"kind": "unit", "cost": 3, "power": "invisivel",
+		"hp": 90, "dmg": 14, "cd": 0.8, "range": 1.1, "speed": 2.0, "aggro": 4.0,
+		"radius": 0.4, "shape": "capsule", "color": Color(0.18, 0.18, 0.24),
 	},
-	"gigante": {
-		"name": "Gigante", "kind": "unit", "cost": 5,
-		"hp": 350, "dmg": 18, "cd": 1.8, "range": 1.3, "speed": 0.9, "aggro": 3.0,
-		"radius": 0.7, "shape": "box", "color": Color(0.7, 0.5, 0.3),
-		"desc": "Muita vida, anda devagar",
+	"volt": {
+		"name": "VOLT", "power_name": "Pulso elétrico",
+		"power_desc": "Desativa temporariamente equipamentos inimigos.",
+		"kind": "unit", "cost": 3, "power": "pulso",
+		"hp": 110, "dmg": 10, "cd": 1.0, "range": 3.5, "speed": 1.4, "aggro": 5.0,
+		"radius": 0.5, "shape": "capsule", "color": Color(1.0, 0.85, 0.2),
 	},
-	"bola_fogo": {
-		"name": "Bola de Fogo", "kind": "spell", "cost": 4,
-		"dmg": 60, "splash": 2.2, "color": Color(1.0, 0.5, 0.1),
-		"desc": "Dano em área, atinge torres também",
+	"valk": {
+		"name": "VALK", "power_name": "Fúria",
+		"power_desc": "Aumenta temporariamente a velocidade de movimento.",
+		"kind": "unit", "cost": 2, "power": "furia",
+		"hp": 100, "dmg": 11, "cd": 0.9, "range": 1.2, "speed": 1.8, "aggro": 3.5,
+		"radius": 0.45, "shape": "capsule", "color": Color(0.9, 0.3, 0.6),
 	},
-	"canhao": {
-		"name": "Canhão", "kind": "building", "cost": 3,
-		"hp": 150, "dmg": 12, "cd": 1.0, "range": 6.0, "aggro": 6.0,
-		"radius": 0.7, "shape": "cylinder", "color": Color(0.45, 0.45, 0.5),
-		"desc": "Atira em tropas próximas",
+	"medic": {
+		"name": "MEDIC", "power_name": "Cura",
+		"power_desc": "Recupera parte da vida.",
+		"kind": "unit", "cost": 3, "power": "cura",
+		"hp": 110, "dmg": 6, "cd": 1.2, "range": 3.0, "speed": 1.2, "aggro": 4.5,
+		"radius": 0.45, "shape": "capsule", "color": Color(0.95, 0.95, 0.95),
 	},
-	"fabrica": {
-		"name": "Fábrica de Goblins", "kind": "building", "cost": 5,
-		"hp": 200, "dmg": 0, "cd": 1.0, "range": 0.0, "aggro": 0.0,
-		"radius": 0.9, "shape": "factory", "color": Color(0.8, 0.4, 0.8),
-		"spawn": "goblin", "spawn_interval": 4.0,
-		"desc": "Gera goblins a cada 4 segundos",
+	"hunter": {
+		"name": "HUNTER", "power_name": "Rastreador",
+		"power_desc": "Revela inimigos próximos temporariamente.",
+		"kind": "unit", "cost": 4, "power": "rastreador", "anti_air": true,
+		"hp": 130, "dmg": 16, "cd": 1.2, "range": 4.5, "speed": 1.2, "aggro": 6.0,
+		"radius": 0.45, "shape": "capsule", "color": Color(0.45, 0.32, 0.15),
 	},
-	# Unidades que não estão no deck
-	"goblin": {
-		"name": "Goblin", "kind": "unit",
-		"hp": 45, "dmg": 8, "cd": 0.8, "range": 1.0, "speed": 2.2, "aggro": 3.5,
-		"radius": 0.3, "shape": "small", "color": Color(0.5, 0.9, 0.2),
+	"fenix": {
+		"name": "FÊNIX", "power_name": "Renascer",
+		"power_desc": "Voa, dispara bola de fogo e renasce uma vez com pouca vida.",
+		"kind": "unit", "cost": 5, "power": "renascer", "flying": true,
+		"hp": 150, "dmg": 20, "cd": 1.3, "range": 5.0, "speed": 1.5, "aggro": 6.0,
+		"radius": 0.6, "shape": "sphere", "color": Color(1.0, 0.45, 0.1),
 	},
-	# Torres (3 por lado: 2 princesas e 1 rei)
+	"jet": {
+		"name": "JET", "power_name": "Disparada aérea",
+		"power_desc": "Voa com mochila a jato e avança sobre o inimigo.",
+		"kind": "unit", "cost": 4, "power": "disparada", "flying": true,
+		"hp": 120, "dmg": 13, "cd": 0.9, "range": 1.5, "speed": 2.2, "aggro": 4.5,
+		"radius": 0.5, "shape": "sphere", "color": Color(0.3, 0.8, 1.0),
+	},
+	# Torres (2 princesas e 1 torre do rei por lado)
 	"torre": {
-		"name": "Torre", "kind": "tower",
+		"name": "Torre", "kind": "tower", "anti_air": true,
 		"hp": 800, "dmg": 30, "cd": 0.9, "range": 5.5, "aggro": 5.5,
 		"radius": 0.9, "shape": "tower", "color": Color(0.92, 0.92, 0.97),
 	},
 	"rei": {
-		"name": "Torre do Rei", "kind": "tower", "king": true,
+		"name": "Torre do Rei", "kind": "tower", "king": true, "anti_air": true,
 		"hp": 1400, "dmg": 35, "cd": 1.0, "range": 6.0, "aggro": 6.0,
 		"radius": 1.2, "shape": "king", "color": Color(0.95, 0.8, 0.3),
 	},
 }
 
+var started := false
 var combatants: Array = []
+var player_picks: Array = []
+var player_hand: Array = []
+var player_queue: Array = []
+var ai_deck: Array = []
 var player_elixir := START_ELIXIR
 var enemy_elixir := START_ELIXIR
 var time_left := MATCH_TIME
 var game_over := false
 var selected := ""
-var player_hand: Array = []
-var player_queue: Array = []
 var ai_timer := 2.0
 var msg_time := 0.0
 
@@ -88,6 +106,9 @@ var elixir_label: Label
 var elixir_bar: ProgressBar
 var next_label: Label
 var card_buttons: Array = []
+var pick_panel: PanelContainer
+var pick_count_label: Label
+var start_button: Button
 var result_panel: PanelContainer
 var result_label: Label
 
@@ -97,11 +118,6 @@ func _ready() -> void:
 	_build_arena()
 	_build_towers()
 	_build_ui()
-
-	var deck: Array = DECK_IDS.duplicate()
-	deck.shuffle()
-	player_hand = deck.slice(0, HAND_SIZE)
-	player_queue = deck.slice(HAND_SIZE)
 	_refresh_ui()
 
 
@@ -113,7 +129,8 @@ func _process(delta: float) -> void:
 		if msg_time <= 0.0:
 			msg_label.text = ""
 
-	if game_over:
+	if not started or game_over:
+		_refresh_ui()
 		return
 
 	player_elixir = min(ELIXIR_MAX, player_elixir + delta / ELIXIR_SECONDS)
@@ -130,7 +147,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if game_over:
+	if not started or game_over:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var hit = _screen_to_arena(event.position)
@@ -200,37 +217,6 @@ func spawn_unit(id: String, team: int, pos: Vector3) -> void:
 	combatants.append(u)
 
 
-func _spawn_card(id: String, team: int, pos: Vector3) -> void:
-	var def: Dictionary = DEFS[id]
-	if def["kind"] == "spell":
-		_cast_spell(team, pos, float(def["splash"]), float(def["dmg"]))
-	else:
-		spawn_unit(id, team, pos)
-
-
-func _cast_spell(team: int, pos: Vector3, radius: float, dmg: float) -> void:
-	for c in combatants.duplicate():
-		if c.alive and c.team != team:
-			if Vector2(c.position.x, c.position.z).distance_to(Vector2(pos.x, pos.z)) <= radius:
-				c.take_damage(dmg)
-
-	# Efeito visual: esfera que encolhe e some.
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	mi.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.5, 0.1)
-	mi.material_override = mat
-	mi.position = Vector3(pos.x, 0.3, pos.z)
-	mi.scale = Vector3.ONE * radius
-	add_child(mi)
-	var tw := create_tween()
-	tw.tween_property(mi, "scale", Vector3.ONE * 0.1, 0.35)
-	tw.tween_callback(mi.queue_free)
-
-
 func _try_place(pos: Vector3) -> void:
 	if selected == "":
 		_show_msg("Escolha uma carta primeiro")
@@ -240,15 +226,14 @@ func _try_place(pos: Vector3) -> void:
 	if player_elixir < cost:
 		_show_msg("Elixir insuficiente")
 		return
-	var is_spell: bool = def["kind"] == "spell"
-	if not is_spell and pos.z < 0.8:
+	if pos.z < 0.8:
 		_show_msg("Coloque no seu lado da arena")
 		return
 
 	var id := selected
-	var place := Vector3(clamp(pos.x, -ARENA_X, ARENA_X), 0.0, clamp(pos.z, -ARENA_Z, ARENA_Z))
+	var place := Vector3(clamp(pos.x, -ARENA_X, ARENA_X), 0.0, clamp(pos.z, 0.8, ARENA_Z))
 	player_elixir -= cost
-	_spawn_card(id, 0, place)
+	spawn_unit(id, 0, place)
 
 	# Ciclo do deck: a carta usada vai para o fim da fila e a próxima entra na mão.
 	var idx := player_hand.find(id)
@@ -260,7 +245,7 @@ func _try_place(pos: Vector3) -> void:
 
 func _ai_play() -> void:
 	var options: Array = []
-	for id in DECK_IDS:
+	for id in ai_deck:
 		if enemy_elixir >= float(DEFS[id]["cost"]):
 			options.append(id)
 	if options.is_empty():
@@ -268,20 +253,10 @@ func _ai_play() -> void:
 
 	var id: String = options.pick_random()
 	var def: Dictionary = DEFS[id]
-	var pos := Vector3.ZERO
-	if def["kind"] == "spell":
-		# Feitiço da IA mira em uma unidade do jogador, se houver.
-		var targets := combatants.filter(func(c): return c.alive and c.team == 0 and not c.is_tower)
-		if targets.size() > 0:
-			pos = targets.pick_random().position
-		else:
-			pos = Vector3(randf_range(-ARENA_X, ARENA_X), 0.0, randf_range(0.5, ARENA_Z))
-	else:
-		var lane: float = [-4.0, 4.0].pick_random()
-		pos = Vector3(lane + randf_range(-0.8, 0.8), 0.0, randf_range(-ARENA_Z, -0.8))
-
+	var lane: float = [-4.0, 4.0].pick_random()
+	var pos := Vector3(lane + randf_range(-0.8, 0.8), 0.0, randf_range(-ARENA_Z, -0.8))
 	enemy_elixir -= float(def["cost"])
-	_spawn_card(id, 1, pos)
+	spawn_unit(id, 1, pos)
 
 
 func _screen_to_arena(p: Vector2):
@@ -393,6 +368,8 @@ func _build_ui() -> void:
 		row.add_child(btn)
 		card_buttons.append(btn)
 
+	_build_pick_panel(layer)
+
 	result_panel = PanelContainer.new()
 	result_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	result_panel.offset_left = -220.0
@@ -418,8 +395,86 @@ func _build_ui() -> void:
 	v.add_child(again)
 
 
+# Tela inicial: o jogador escolhe 6 dos 8 personagens.
+func _build_pick_panel(layer: CanvasLayer) -> void:
+	pick_panel = PanelContainer.new()
+	pick_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	pick_panel.offset_left = -300.0
+	pick_panel.offset_right = 300.0
+	pick_panel.offset_top = -380.0
+	pick_panel.offset_bottom = 380.0
+	layer.add_child(pick_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	pick_panel.add_child(v)
+
+	var title := Label.new()
+	title.text = "Escolha 6 personagens"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 36)
+	v.add_child(title)
+
+	pick_count_label = Label.new()
+	pick_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pick_count_label.text = "0/%d escolhidos" % DECK_SIZE
+	v.add_child(pick_count_label)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+
+	for id in POOL:
+		var def: Dictionary = DEFS[id]
+		var btn := Button.new()
+		btn.toggle_mode = true
+		btn.text = "%s\n%s" % [def["name"], def["power_name"]]
+		btn.custom_minimum_size = Vector2(0.0, 100.0)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(_on_pick.bind(id, btn))
+		grid.add_child(btn)
+
+	start_button = Button.new()
+	start_button.text = "Começar"
+	start_button.custom_minimum_size = Vector2(0.0, 90.0)
+	start_button.disabled = true
+	start_button.pressed.connect(_on_start)
+	v.add_child(start_button)
+
+
+func _on_pick(id: String, btn: Button) -> void:
+	if btn.button_pressed:
+		if player_picks.size() >= DECK_SIZE:
+			btn.button_pressed = false
+			return
+		player_picks.append(id)
+	else:
+		player_picks.erase(id)
+	pick_count_label.text = "%d/%d escolhidos" % [player_picks.size(), DECK_SIZE]
+	start_button.disabled = player_picks.size() != DECK_SIZE
+
+
+func _on_start() -> void:
+	if player_picks.size() != DECK_SIZE:
+		return
+	started = true
+	pick_panel.visible = false
+
+	var deck: Array = player_picks.duplicate()
+	deck.shuffle()
+	player_hand = deck.slice(0, HAND_SIZE)
+	player_queue = deck.slice(HAND_SIZE)
+
+	var ai := POOL.duplicate()
+	ai.shuffle()
+	ai_deck = ai.slice(0, DECK_SIZE)
+	_refresh_ui()
+
+
 func _on_card_pressed(i: int) -> void:
-	if game_over:
+	if not started or game_over:
 		return
 	var id: String = player_hand[i]
 	selected = "" if selected == id else id
@@ -435,10 +490,14 @@ func _refresh_ui() -> void:
 	var secs := int(ceil(time_left))
 	timer_label.text = "%d:%02d" % [secs / 60, secs % 60]
 
+	if not started:
+		return
+
 	elixir_bar.value = player_elixir
 	elixir_label.text = "Elixir: %d" % int(player_elixir)
-	var nxt: Dictionary = DEFS[player_queue[0]]
-	next_label.text = "Próxima: %s" % nxt["name"]
+	if player_queue.size() > 0:
+		var nxt: Dictionary = DEFS[player_queue[0]]
+		next_label.text = "Próxima: %s" % nxt["name"]
 
 	for i in range(card_buttons.size()):
 		var btn: Button = card_buttons[i]
