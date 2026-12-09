@@ -264,6 +264,15 @@ func _build_character(look: String, color: Color) -> void:
 func _build_tower(def: Dictionary) -> void:
 	var king: bool = def.get("king", false)
 	var s := 1.35 if king else 1.0
+	if ResourceLoader.exists(TOWER_MODEL_PATH):
+		_build_tower_model(king, s)
+	else:
+		_build_tower_procedural(def)
+
+
+func _build_tower_procedural(def: Dictionary) -> void:
+	var king: bool = def.get("king", false)
+	var s := 1.35 if king else 1.0
 	var stone := Color(0.82, 0.8, 0.74)
 	var dark := Color(0.15, 0.15, 0.2)
 	var roof := team_color
@@ -290,6 +299,42 @@ func _build_tower(def: Dictionary) -> void:
 		_box(turret, Vector3(0.06, 0.8, 0.06), Vector3(0.0, 0.35, 0.3), Color(0.5, 0.35, 0.18))
 
 	label_height = 5.4 * s
+
+
+# Torre modelada (assets/towers/tower2.obj). Medidas do modelo original, em unidades do Blender:
+# base quadrada de ~8 de largura, centro em z = 3.46, topo em y = 17.43.
+const TOWER_MODEL_PATH := "res://assets/towers/tower2.obj"
+const TOWER_MODEL_BASE := 8.0
+const TOWER_MODEL_TOP := 17.43
+const TOWER_MODEL_CENTER_Z := 3.46
+const TOWER_FOOTPRINT := 2.0   # largura da torre lateral em metros; a do rei é 1.35 vez maior
+
+
+func _build_tower_model(king: bool, s: float) -> void:
+	var mesh := load(TOWER_MODEL_PATH) as Mesh
+	var k: float = (TOWER_FOOTPRINT * s) / TOWER_MODEL_BASE
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.scale = Vector3.ONE * k
+	mi.position = Vector3(0.0, 0.0, -TOWER_MODEL_CENTER_Z * k)
+	model.add_child(mi)
+
+	# Topo da torre: arqueiro (lateral) ou canhão (central) e a bandeira do time.
+	var top: float = TOWER_MODEL_TOP * k
+	turret = _pivot(model, Vector3(0.0, top, 0.0))
+	if king:
+		barrel = _pivot(turret, Vector3(0.0, 0.15, 0.0))
+		var b := _cyl(barrel, 0.22, 0.28, 1.4, Vector3(0.0, 0.0, 0.5), Color(0.15, 0.15, 0.2))
+		b.rotation.x = PI / 2.0
+	else:
+		_box(turret, Vector3(0.3, 0.5, 0.25), Vector3(0.0, 0.25, 0.0), Color(0.35, 0.45, 0.3))
+		_box(turret, Vector3(0.06, 0.8, 0.06), Vector3(0.0, 0.35, 0.3), Color(0.5, 0.35, 0.18))
+
+	flag_pivot = _pivot(model, Vector3(0.0, top + 0.6, 0.0))
+	_box(flag_pivot, Vector3(0.5, 0.3, 0.03), Vector3(0.27, 0.0, 0.0), team_color)
+	_box(model, Vector3(0.04, 0.6, 0.04), Vector3(0.0, top + 0.3, 0.0), Color(0.15, 0.15, 0.2))
+
+	label_height = top + 1.2
 
 
 # ---------------------------------------------------------------- Vida
