@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_ai()
 	_test_rewards()
 	_test_chests()
+	_test_effects()
 	print("Resultado: %d passaram, %d falharam" % [passes, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -249,3 +250,17 @@ func _test_chests() -> void:
 	check(int(st["gold"]) == before_gold + int(reward["gold"]), "ouro da recompensa entra no saldo")
 	check(st["chests"][0] == null, "baú aberto esvazia o slot")
 	check(Chests.open(st, 0, 1200.0, rng).is_empty(), "slot vazio não abre de novo")
+
+
+func _test_effects() -> void:
+	print("Efeitos e sons")
+	var stream := Sfx.tone_stream(440.0, 660.0, 0.1, 0.3)
+	check(stream.data.size() == int(Sfx.RATE * 0.1) * 2, "tom gerado tem a duração pedida em 16 bits")
+	check(Sfx.stream_for("deploy") == Sfx.stream_for("deploy"), "sons são reaproveitados do cache")
+	var sim := BattleSim.new(_sample_deck(0), _sample_deck(4))
+	var deck: Deck = sim.decks[BattleSim.PLAYER]
+	var card := str(deck.hand[0])
+	sim.play_card(BattleSim.PLAYER, card, Vector3(0.0, 0.0, 8.0))
+	var events := sim.drain_events()
+	check(events.size() == 1 and str(events[0]["type"]) == "deploy", "jogar carta gera evento de posicionamento")
+	check(sim.drain_events().is_empty(), "eventos são entregues uma única vez")

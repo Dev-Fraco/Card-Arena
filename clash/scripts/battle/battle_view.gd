@@ -18,6 +18,7 @@ var _result_panel: PanelContainer
 var _result_title: Label
 var _result_detail: Label
 var _rewards_applied := false
+var _sfx: Sfx
 
 
 func _ready() -> void:
@@ -32,6 +33,9 @@ func _ready() -> void:
 		player_deck.append(str(id))
 	sim = BattleSim.new(player_deck, BattleSettings.enemy_deck())
 	ai = EnemyAI.new(BattleSettings.difficulty, int(Time.get_ticks_usec() % 100000), BattleSim.ENEMY)
+	_sfx = Sfx.new()
+	add_child(_sfx)
+	Engine.max_fps = 60
 	_build_hud()
 
 
@@ -39,6 +43,7 @@ func _process(delta: float) -> void:
 	if sim.winner == BattleSim.ONGOING:
 		ai.update(sim, delta)
 		sim.step(delta)
+	_handle_events(sim.drain_events())
 	_sync_nodes()
 	_update_hud()
 	if sim.winner != BattleSim.ONGOING and not _rewards_applied:
@@ -52,6 +57,75 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 		_deploy_at(mb.position)
 		get_viewport().set_input_as_handled()
+
+
+func _handle_events(events: Array[Dictionary]) -> void:
+	for ev in events:
+		var kind := str(ev["type"])
+		if kind == "deploy":
+			var c := PLAYER_COLOR if int(ev["side"]) == BattleSim.PLAYER else ENEMY_COLOR
+			_ring(ev["pos"], c, 1.2, 0.35)
+			_sfx.play("deploy")
+		elif kind == "shot":
+			_bolt(ev["from"], ev["to"])
+			_sfx.play("shot")
+			var victim: Node3D = _nodes.get(ev["target"], null)
+			if victim != null:
+				_pop(victim)
+			_sfx.play("hit")
+		elif kind == "spell" or kind == "blast":
+			_ring(ev["pos"], Color(1.0, 0.6, 0.2), float(ev["radius"]), 0.4)
+			_sfx.play("spell")
+		elif kind == "death":
+			_ring(ev["pos"], Color(0.25, 0.25, 0.25), 0.8, 0.5)
+		elif kind == "tower_down":
+			_ring(ev["pos"], Color(1.0, 0.85, 0.3), 3.0, 0.8)
+			_sfx.play("tower")
+
+
+func _ring(pos: Vector3, color: Color, radius: float, duration: float) -> void:
+	var mi := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 0.05
+	mi.mesh = disc
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.6)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	mi.position = Vector3(pos.x, 0.05, pos.z)
+	mi.scale = Vector3(0.2, 1.0, 0.2)
+	add_child(mi)
+	var tw := create_tween()
+	tw.tween_property(mi, "scale", Vector3(radius, 1.0, radius), duration)
+	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.tween_callback(mi.queue_free)
+
+
+func _bolt(from: Vector3, to: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.15
+	sph.height = 0.3
+	mi.mesh = sph
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.9, 0.5)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.8, 0.3)
+	mi.material_override = mat
+	mi.position = Vector3(from.x, 1.0, from.z)
+	add_child(mi)
+	var tw := create_tween()
+	tw.tween_property(mi, "position", Vector3(to.x, 1.0, to.z), 0.18)
+	tw.tween_callback(mi.queue_free)
+
+
+func _pop(node: Node3D) -> void:
+	node.scale = Vector3.ONE * 1.25
+	var tw := create_tween()
+	tw.tween_property(node, "scale", Vector3.ONE, 0.12)
 
 
 func _deploy_at(screen_pos: Vector2) -> void:
@@ -239,6 +313,7 @@ func _finish_battle() -> void:
 	if sim.winner == BattleSim.PLAYER:
 		Chests.add(state, "bronze", Time.get_unix_time_from_system())
 	SaveSystem.save_state(state)
+	_sfx.play("win" if sim.winner == BattleSim.PLAYER else "lose")
 	if sim.winner == BattleSim.PLAYER:
 		_result_title.text = "Vitória"
 	elif sim.winner == BattleSim.DRAW:

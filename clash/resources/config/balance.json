@@ -56,9 +56,9 @@
   },
   "ai": {
     "easy": {
-      "think": 3.5,
-      "min_elixir": 7,
-      "skill": 0.4
+      "think": 3.0,
+      "min_elixir": 6,
+      "skill": 0.6
     },
     "normal": {
       "think": 2.5,

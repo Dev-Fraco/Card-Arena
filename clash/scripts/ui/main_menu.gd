@@ -60,6 +60,12 @@ func _ready() -> void:
 	_chest_status.add_theme_font_size_override("font_size", 24)
 	box.add_child(_chest_status)
 
+	var road := Button.new()
+	road.text = "Trilha de troféus"
+	road.custom_minimum_size = Vector2(0, 110)
+	road.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/trophy_road.tscn"))
+	box.add_child(road)
+
 	var reset := Button.new()
 	reset.text = "Apagar progresso (testes)"
 	reset.custom_minimum_size = Vector2(0, 110)

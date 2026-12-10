@@ -16,6 +16,8 @@ var decks: Array[Deck] = []
 var towers_lost: Array[int] = [0, 0]
 var winner: int = ONGOING
 var end_reason: String = ""
+## Eventos desde o último drain: a cena usa para efeitos e sons, nunca para regras.
+var events: Array[Dictionary] = []
 var _next_id: int = 1
 
 
@@ -46,11 +48,18 @@ func play_card(side: int, card_id: String, pos: Vector3) -> bool:
 		return false
 	elixir[side].pay(cost)
 	deck.play(card_id)
+	events.append({"type": "deploy", "pos": pos, "side": side})
 	if is_spell:
 		_cast_spell(side, card, pos)
 	else:
 		_spawn_troop(side, card, pos)
 	return true
+
+
+func drain_events() -> Array[Dictionary]:
+	var out := events.duplicate()
+	events.clear()
+	return out
 
 
 func step(delta: float) -> void:
@@ -158,6 +167,7 @@ func _cast_spell(side: int, card: Dictionary, pos: Vector3) -> void:
 	var s: Dictionary = card.get("spell", {})
 	var dmg := float(s.get("damage", 0))
 	var rad := float(s.get("radius", 2.0))
+	events.append({"type": "spell", "pos": pos, "radius": rad})
 	for e in entities:
 		if e.alive and e.side != side and e.pos.distance_to(pos) <= rad + e.radius:
 			e.take_damage(dmg)
@@ -177,6 +187,7 @@ func _update_tower(e: Entity, delta: float) -> void:
 			best = other
 			best_d = d
 	if best != null:
+		events.append({"type": "shot", "from": e.pos, "to": best.pos, "target": best})
 		best.take_damage(e.damage)
 		e.cooldown = e.cooldown_max
 
@@ -235,7 +246,9 @@ func _attack(e: Entity, target: Entity) -> void:
 		for other in entities:
 			if other.alive and other.side != e.side and other.pos.distance_to(target.pos) <= e.area + other.radius:
 				other.take_damage(e.damage)
+		events.append({"type": "blast", "pos": target.pos, "radius": e.area})
 		return
+	events.append({"type": "shot", "from": e.pos, "to": target.pos, "target": target})
 	target.take_damage(e.damage)
 
 
@@ -284,11 +297,14 @@ func _remove_dead() -> void:
 			if not e.counted:
 				e.counted = true
 				towers_lost[e.side] += 1
+				events.append({"type": "tower_down", "pos": e.pos, "king": e.is_king})
 				if not e.is_king:
 					var king := tower_of(e.side, true)
 					if king != null and king.alive:
 						king.active = true
 			kept.append(e)
+		else:
+			events.append({"type": "death", "pos": e.pos})
 	entities = kept
 
 
