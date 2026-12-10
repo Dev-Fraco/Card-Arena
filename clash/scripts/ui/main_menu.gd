@@ -23,6 +23,12 @@ func _ready() -> void:
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(status_label)
 
+	var arena_button := Button.new()
+	arena_button.text = "Ver arena (prévia)"
+	arena_button.custom_minimum_size = Vector2(0, 120)
+	arena_button.pressed.connect(_on_arena_pressed)
+	box.add_child(arena_button)
+
 	var reset := Button.new()
 	reset.text = "Apagar progresso (testes)"
 	reset.custom_minimum_size = Vector2(0, 120)
@@ -44,3 +50,7 @@ func _refresh() -> void:
 func _on_reset_pressed() -> void:
 	SaveSystem.delete_save()
 	_refresh()
+
+
+func _on_arena_pressed() -> void:
+	get_tree().change_scene_to_file("res://scenes/battle.tscn")

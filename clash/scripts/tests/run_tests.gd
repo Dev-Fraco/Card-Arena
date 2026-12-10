@@ -13,6 +13,7 @@ func _init() -> void:
 	_test_deck()
 	_test_progression()
 	_test_save()
+	_test_arena()
 	print("Resultado: %d passaram, %d falharam" % [passes, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -133,3 +134,18 @@ func _test_save() -> void:
 	check(int(loaded["gold"]) == 1234 and int(loaded["trophies"]) == 77, "carregar devolve o que foi salvo")
 	SaveSystem.delete_save()
 	check(int(SaveSystem.load_state()["gold"]) == 0, "apagar o save volta ao progresso inicial")
+
+
+func _test_arena() -> void:
+	print("Arena")
+	check(ArenaLayout.side_of(Vector3(0, 0, 8)) == ArenaLayout.Side.PLAYER, "ponto em Z positivo é do jogador")
+	check(ArenaLayout.side_of(Vector3(0, 0, -8)) == ArenaLayout.Side.ENEMY, "ponto em Z negativo é do adversário")
+	check(ArenaLayout.side_of(Vector3(0, 0, 0)) == ArenaLayout.Side.RIVER, "centro do rio é área de rio")
+	check(ArenaLayout.is_on_bridge(Vector3(3.0, 0, 0)), "ponte direita fica sobre o rio")
+	check(ArenaLayout.is_on_bridge(Vector3(-3.0, 0, 0.5)), "ponte esquerda fica sobre o rio")
+	check(not ArenaLayout.is_on_bridge(Vector3(0, 0, 0)), "meio do rio não é ponte")
+	check(ArenaLayout.is_inside(Vector3(5.9, 0, 9.9)), "canto válido está dentro da arena")
+	check(not ArenaLayout.is_inside(Vector3(7.0, 0, 0)), "fora da largura não está dentro")
+	var wp := ArenaLayout.waypoint_towards(Vector3(-4, 0, 8), Vector3(-4, 0, -8))
+	check(absf(wp.x) == ArenaLayout.bridge_x() and wp.z == 0.0, "atravessar o rio passa por uma ponte")
+	check(ArenaLayout.waypoint_towards(Vector3(0, 0, 8), Vector3(2, 0, 6)) == Vector3(2, 0, 6), "dentro do mesmo lado segue direto")

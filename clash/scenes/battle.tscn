@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/arena/battle_arena.gd" id="1_arena"]
+[ext_resource type="Script" path="res://scripts/arena/arena_builder.gd" id="2_builder"]
+
+[node name="Battle" type="Node3D"]
+script = ExtResource("1_arena")
+
+[node name="Arena" type="Node3D" parent="."]
+script = ExtResource("2_builder")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.35, 0.35, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 8, 0)
+shadow_enabled = true
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 55.0
