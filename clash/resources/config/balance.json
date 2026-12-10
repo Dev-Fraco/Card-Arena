@@ -1,0 +1,23 @@
+{
+	"elixir": {
+		"max": 10,
+		"start": 5,
+		"seconds_per_elixir": 2.8,
+		"minute_multipliers": [1, 1, 2, 2, 3]
+	},
+	"battle": {
+		"regular_seconds": 180,
+		"overtime_seconds": 120
+	},
+	"deck": {
+		"size": 8,
+		"hand": 4
+	},
+	"cards": {
+		"max_level": 16,
+		"copies_base": 2,
+		"copies_step": 2,
+		"gold_base": 20,
+		"gold_growth": 1.35
+	}
+}
