@@ -13,7 +13,10 @@
   },
   "battle": {
     "regular_seconds": 180,
-    "overtime_seconds": 120
+    "overtime_seconds": 120,
+    "unit_speed_scale": 1.5,
+    "sight": 6.0,
+    "retarget": 0.4
   },
   "deck": {
     "size": 8,
@@ -33,5 +36,121 @@
     "bridge_width": 2.2,
     "bridge_x": 3.0,
     "wall_height": 0.6
+  },
+  "towers": {
+    "princess_x": 4.2,
+    "princess_z": 7.0,
+    "king_z": 9.0,
+    "princess": {
+      "hp": 1400,
+      "damage": 110,
+      "range": 7.0,
+      "cooldown": 0.8
+    },
+    "king": {
+      "hp": 2600,
+      "damage": 130,
+      "range": 7.0,
+      "cooldown": 1.0
+    }
+  },
+  "ai": {
+    "easy": {
+      "think": 3.5,
+      "min_elixir": 7,
+      "skill": 0.4
+    },
+    "normal": {
+      "think": 2.5,
+      "min_elixir": 5,
+      "skill": 0.7
+    },
+    "hard": {
+      "think": 1.6,
+      "min_elixir": 4,
+      "skill": 1.0
+    }
+  },
+  "rewards": {
+    "win": {
+      "trophies": 30,
+      "gold": 50
+    },
+    "lose": {
+      "trophies": -20,
+      "gold": 10
+    },
+    "draw": {
+      "trophies": 0,
+      "gold": 20
+    }
+  },
+  "arenas": {
+    "list": [
+      {
+        "name": "Arena 1",
+        "min_trophies": 0
+      },
+      {
+        "name": "Arena 2",
+        "min_trophies": 200
+      },
+      {
+        "name": "Arena 3",
+        "min_trophies": 400
+      },
+      {
+        "name": "Arena 4",
+        "min_trophies": 600
+      },
+      {
+        "name": "Arena 5",
+        "min_trophies": 800
+      },
+      {
+        "name": "Arena 6",
+        "min_trophies": 1000
+      },
+      {
+        "name": "Arena 7",
+        "min_trophies": 1200
+      },
+      {
+        "name": "Arena 8",
+        "min_trophies": 1400
+      },
+      {
+        "name": "Arena 9",
+        "min_trophies": 1600
+      },
+      {
+        "name": "Arena 10",
+        "min_trophies": 1800
+      }
+    ]
+  },
+  "chests": {
+    "bronze": {
+      "seconds": 180,
+      "gold": [
+        20,
+        60
+      ],
+      "copies": [
+        1,
+        4
+      ]
+    },
+    "prata": {
+      "seconds": 600,
+      "gold": [
+        60,
+        160
+      ],
+      "copies": [
+        3,
+        8
+      ]
+    }
   }
 }

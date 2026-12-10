@@ -14,6 +14,10 @@ func _init() -> void:
 	_test_progression()
 	_test_save()
 	_test_arena()
+	_test_battle()
+	_test_ai()
+	_test_rewards()
+	_test_chests()
 	print("Resultado: %d passaram, %d falharam" % [passes, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -149,3 +153,99 @@ func _test_arena() -> void:
 	var wp := ArenaLayout.waypoint_towards(Vector3(-4, 0, 8), Vector3(-4, 0, -8))
 	check(absf(wp.x) == ArenaLayout.bridge_x() and wp.z == 0.0, "atravessar o rio passa por uma ponte")
 	check(ArenaLayout.waypoint_towards(Vector3(0, 0, 8), Vector3(2, 0, 6)) == Vector3(2, 0, 6), "dentro do mesmo lado segue direto")
+
+
+func _sample_deck(offset: int) -> Array[String]:
+	var ids := CardDB.all_ids()
+	var deck: Array[String] = []
+	for i in range(8):
+		deck.append(str(ids[(offset + i) % ids.size()]))
+	return deck
+
+
+func _count_units(sim: BattleSim, side: int) -> int:
+	var n := 0
+	for e in sim.entities:
+		if e.alive and not e.is_tower and e.side == side:
+			n += 1
+	return n
+
+
+func _test_battle() -> void:
+	print("Partida")
+	var first: Array[String] = ["explosao_brasas", "duelista", "batedores", "atiradora", "colosso", "mago_brasas", "dracinho", "engenheira"]
+	var sim := BattleSim.new(first, _sample_deck(4))
+	check(not sim.tower_of(BattleSim.PLAYER, true).active, "rei começa inativo")
+	check(sim.tower_of(BattleSim.PLAYER, false).active, "princesa começa ativa")
+	var target := sim.tower_of(BattleSim.ENEMY, false)
+	var before := target.hp
+	check(sim.play_card(BattleSim.PLAYER, "explosao_brasas", target.pos), "explosão é jogada sobre a torre inimiga")
+	check(is_equal_approx(target.hp, before - 300.0), "explosão tira 300 de vida da torre")
+	check(sim.elixir[BattleSim.PLAYER].amount < 5.0, "jogar carta gasta elixir")
+	var sim2 := BattleSim.new(first, _sample_deck(4))
+	check(sim2.play_card(BattleSim.PLAYER, "batedores", Vector3(-3.0, 0.0, 8.0)), "batedores são jogados no lado do jogador")
+	check(_count_units(sim2, BattleSim.PLAYER) == 4, "batedores geram quatro unidades")
+	check(not sim2.play_card(BattleSim.PLAYER, "duelista", Vector3(0.0, 0.0, -8.0)), "tropa não pode ser jogada no lado do adversário")
+	check(not sim2.play_card(BattleSim.PLAYER, "colosso", Vector3(0.0, 0.0, 8.0)), "sem elixir suficiente, carta não é jogada")
+	var full := BattleSim.new(_sample_deck(0), _sample_deck(4))
+	var ai_a := EnemyAI.new("hard", 7, BattleSim.PLAYER)
+	var ai_b := EnemyAI.new("easy", 9, BattleSim.ENEMY)
+	var frames := 0
+	while full.winner == BattleSim.ONGOING and frames < 30 * 400:
+		ai_a.update(full, 1.0 / 30.0)
+		ai_b.update(full, 1.0 / 30.0)
+		full.step(1.0 / 30.0)
+		frames += 1
+	check(full.winner != BattleSim.ONGOING, "partida simulada termina (%d quadros, %s)" % [frames, full.end_reason])
+	check(full.clock.elapsed <= 300.0 + 0.5, "partida não passa de 5 minutos")
+
+
+func _test_ai() -> void:
+	print("Adversário")
+	var sim := BattleSim.new(_sample_deck(0), _sample_deck(4))
+	var ai := EnemyAI.new("hard", 3, BattleSim.ENEMY)
+	var before: Array[String] = []
+	for id in sim.decks[BattleSim.ENEMY].hand:
+		before.append(str(id))
+	for i in range(30 * 30):
+		ai.update(sim, 1.0 / 30.0)
+		sim.step(1.0 / 30.0)
+	check(sim.decks[BattleSim.ENEMY].hand != before or sim.winner != BattleSim.ONGOING, "adversário difícil joga cartas nos primeiros 30 s")
+
+
+func _test_rewards() -> void:
+	print("Recompensas e arenas")
+	var st := SaveSystem.default_state()
+	st["trophies"] = 10
+	st["gold"] = 0
+	BattleRewards.apply(st, BattleRewards.for_result(BattleSim.PLAYER, BattleSim.PLAYER))
+	check(int(st["trophies"]) == 40 and int(st["gold"]) == 50, "vitória dá 30 troféus e 50 ouro")
+	BattleRewards.apply(st, BattleRewards.for_result(BattleSim.ENEMY, BattleSim.PLAYER))
+	check(int(st["trophies"]) == 20 and int(st["gold"]) == 60, "derrota tira 20 troféus e dá 10 ouro")
+	st["trophies"] = 5
+	BattleRewards.apply(st, BattleRewards.for_result(BattleSim.ENEMY, BattleSim.PLAYER))
+	check(int(st["trophies"]) == 0, "troféus nunca ficam negativos")
+	check(Arenas.index_for(450) == 2, "450 troféus está na terceira arena")
+	check(str(Arenas.for_trophies(0).get("name", "")) == "Arena 1", "sem troféus começa na arena 1")
+	check(Arenas.index_for(99999) == 9, "acima do último limite fica na última arena")
+
+
+func _test_chests() -> void:
+	print("Baús")
+	var st := SaveSystem.default_state()
+	check(Chests.add(st, "bronze", 1000.0), "primeiro baú entra no slot vazio")
+	check(not Chests.is_ready(st, 0, 1100.0), "baú de bronze ainda não abre 100 s depois")
+	check(is_equal_approx(Chests.seconds_left(st, 0, 1100.0), 80.0), "tempo restante do baú está certo")
+	check(Chests.is_ready(st, 0, 1180.0), "baú de bronze abre 180 s depois")
+	for i in range(3):
+		Chests.add(st, "bronze", 1000.0)
+	check(not Chests.add(st, "bronze", 1000.0), "quinto baú não cabe nos quatro slots")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var before_gold := int(st["gold"])
+	var reward := Chests.open(st, 0, 1200.0, rng)
+	check(not reward.is_empty(), "baú pronto gera recompensa")
+	check(int(reward["gold"]) >= 20 and int(reward["gold"]) <= 60, "ouro do bronze está no intervalo")
+	check(int(st["gold"]) == before_gold + int(reward["gold"]), "ouro da recompensa entra no saldo")
+	check(st["chests"][0] == null, "baú aberto esvazia o slot")
+	check(Chests.open(st, 0, 1200.0, rng).is_empty(), "slot vazio não abre de novo")
