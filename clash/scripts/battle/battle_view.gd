@@ -4,6 +4,8 @@ extends Node3D
 
 const PLAYER_COLOR := Color(0.2, 0.5, 1.0)
 const ENEMY_COLOR := Color(0.9, 0.25, 0.2)
+const TOWER_MODEL := "res://assets/models/towers/castle/scene.gltf"
+const TOWER_SCALE := 0.6
 
 var sim: BattleSim
 var ai: EnemyAI
@@ -180,11 +182,29 @@ func _make_node(e: Entity) -> Node3D:
 	mat.roughness = 0.6
 	var top := 2.0
 	if e.is_tower:
-		var box := BoxMesh.new()
-		box.size = Vector3(1.4, 2.0, 1.4)
-		mi.mesh = box
-		mi.position.y = 1.0
-		top = 2.4
+		var packed := load(TOWER_MODEL) as PackedScene
+		if packed != null:
+			var model := packed.instantiate() as Node3D
+			model.scale = Vector3.ONE * TOWER_SCALE
+			root.add_child(model)
+			var base := MeshInstance3D.new()
+			var disc := CylinderMesh.new()
+			disc.top_radius = 1.1
+			disc.bottom_radius = 1.1
+			disc.height = 0.08
+			base.mesh = disc
+			var base_mat := StandardMaterial3D.new()
+			base_mat.albedo_color = mat.albedo_color
+			base.material_override = base_mat
+			base.position.y = 0.04
+			root.add_child(base)
+			top = 2.2
+		else:
+			var box := BoxMesh.new()
+			box.size = Vector3(1.4, 2.0, 1.4)
+			mi.mesh = box
+			mi.position.y = 1.0
+			top = 2.4
 	elif e.flying:
 		var sph := SphereMesh.new()
 		sph.radius = e.radius

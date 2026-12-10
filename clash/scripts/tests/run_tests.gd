@@ -19,6 +19,7 @@ func _init() -> void:
 	_test_rewards()
 	_test_chests()
 	_test_effects()
+	_test_assets()
 	print("Resultado: %d passaram, %d falharam" % [passes, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -264,3 +265,14 @@ func _test_effects() -> void:
 	var events := sim.drain_events()
 	check(events.size() == 1 and str(events[0]["type"]) == "deploy", "jogar carta gera evento de posicionamento")
 	check(sim.drain_events().is_empty(), "eventos são entregues uma única vez")
+
+
+func _test_assets() -> void:
+	print("Recursos")
+	var tower := load("res://assets/models/towers/castle/scene.gltf") as PackedScene
+	check(tower != null, "modelo da torre carrega")
+	check(FileAccess.file_exists("res://assets/models/towers/castle/license.txt"), "licença do modelo está junto dos arquivos")
+	if tower != null:
+		var inst := tower.instantiate()
+		check(inst is Node3D, "modelo da torre vira um nó 3D")
+		inst.free()
